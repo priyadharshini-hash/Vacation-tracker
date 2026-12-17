@@ -23,7 +23,7 @@ const app = express();
 // Hosts put a proxy in front of the app; trust it so req.protocol / secure cookies reflect https.
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173' }));
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));

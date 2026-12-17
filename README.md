@@ -210,3 +210,15 @@ server/   Express API, Postgres access, migrations, seed script
 client/   React app (Vite)
 docker-compose.yml   Local Postgres instance
 ```
+
+## Live hosting on Render
+
+`render.yaml` sets up the whole site on [Render](https://render.com): one always-on web service and a Postgres
+database, deployed from `main` on every push.
+
+1. In Render choose **New > Blueprint**, connect this GitHub repository and apply it.
+2. Fill in the values it asks for: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` (the first admin, who signs in with Slack),
+   `SLACK_CLIENT_ID`, `SLACK_TEAM_ID`, `SLACK_CLIENT_SECRET`, `SLACK_BOT_TOKEN`.
+3. In the Slack app, add `https://<your-service>.onrender.com/api/auth/slack/callback` as a redirect URL.
+
+The public address is picked up automatically (`RENDER_EXTERNAL_URL`); set `APP_URL` only for a custom domain.
