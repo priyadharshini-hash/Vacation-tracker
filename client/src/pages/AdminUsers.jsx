@@ -233,6 +233,8 @@ export function AdminUsers() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slackSync, setSlackSync] = useState(false); // true when the server has a Slack bot token
+  const [syncing, setSyncing] = useState(false);
   const year = new Date().getFullYear();
 
   async function load() {
@@ -243,6 +245,7 @@ export function AdminUsers() {
   }
 
   useEffect(() => {
+    api.getSlackSync(token).then((r) => setSlackSync(r.configured)).catch(() => {});
     load().catch((err) => {
       setError(err.message);
       setLoading(false);
@@ -259,6 +262,22 @@ export function AdminUsers() {
     return users.filter((u) => [u.name, u.email, u.department, u.location, u.role, u.managerName].filter(Boolean).some((v) => v.toLowerCase().includes(q)));
   }, [users, query]);
 
+  async function syncFromSlack() {
+    setNotice('');
+    setError('');
+    setSyncing(true);
+    try {
+      const r = await api.syncFromSlack(token);
+      await load();
+      if (r.added === 0) setNotice(`Everyone in Slack (${r.found} people) already has an account.`);
+      else setNotice(`Added ${r.added} ${r.added === 1 ? 'person' : 'people'} from Slack as employees: ${r.addedNames.join(', ')}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   async function handleDone(message) {
     await load();
     setDialog(null);
@@ -271,14 +290,21 @@ export function AdminUsers() {
     <div className="page">
       <div className="panel-header">
         <h2 className="panel-title">Users</h2>
-        <button
-          onClick={() => {
-            setNotice('');
-            setDialog({ user: null });
-          }}
-        >
-          + Add user
-        </button>
+        <div className="panel-actions">
+          {slackSync && (
+            <button className="secondary-outline" onClick={syncFromSlack} disabled={syncing}>
+              {syncing ? 'Syncing...' : 'Sync from Slack'}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setNotice('');
+              setDialog({ user: null });
+            }}
+          >
+            + Add user
+          </button>
+        </div>
       </div>
       <p className="muted-small">Use the pen to change a person's role, manager, department, location or yearly leave days.</p>
 

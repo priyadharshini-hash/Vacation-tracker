@@ -32,6 +32,8 @@ export const api = {
   getUsers: (token) => request('/users', { token }),
   createUser: (token, body) => request('/users', { method: 'POST', body, token }),
   updateUser: (token, id, body) => request(`/users/${id}`, { method: 'PUT', body, token }),
+  getSlackSync: (token) => request('/users/slack-sync', { token }),
+  syncFromSlack: (token) => request('/users/slack-sync', { method: 'POST', token }),
   getBalances: (token, userId) => request(`/users/${userId}/balances`, { token }),
   setBalance: (token, userId, body) => request(`/users/${userId}/balances`, { method: 'PUT', body, token }),
 

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { createDefaultBalances } from '../lib/balances.js';
+import { slackSyncConfigured, syncSlackMembers } from '../lib/slackSync.js';
 
 const router = Router();
 
@@ -15,6 +16,23 @@ router.get('/', requireAuth, requireRole('admin'), async (req, res) => {
     ORDER BY u.name
   `);
   res.json(result.rows);
+});
+
+// Whether the "Sync from Slack" button can work.
+router.get('/slack-sync', requireAuth, requireRole('admin'), (req, res) => {
+  res.json({ configured: slackSyncConfigured() });
+});
+
+// Add workspace members who don't have an account yet.
+router.post('/slack-sync', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const result = await syncSlackMembers();
+    res.json({ found: result.found, added: result.added, addedNames: result.addedUsers.map((u) => u.name) });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('Slack sync failed:', err.message);
+    res.status(502).json({ error: `Could not read the Slack member list (${err.message}).` });
+  }
 });
 
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {

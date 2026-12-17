@@ -200,6 +200,12 @@ body {
   margin-bottom: 0.75rem;
 }
 
+.panel-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .panel-header h3 {
   margin: 0;
 }

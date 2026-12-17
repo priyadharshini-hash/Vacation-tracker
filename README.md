@@ -104,6 +104,16 @@ How it behaves:
 - Without `SLACK_TEAM_ID`, only people who already have an account can sign in (nobody is auto-created).
 - Email and password login keeps working alongside Slack.
 
+**Sync Slack members into Users (optional).** To list everyone in the workspace without waiting for them to sign in:
+
+1. In the Slack app, under **OAuth & Permissions** > **Bot Token Scopes**, add `users:read` and `users:read.email`.
+2. Click **Install to Workspace** (or **Reinstall**) and approve, then copy the **Bot User OAuth Token** (`xoxb-...`).
+3. Set it as `SLACK_BOT_TOKEN` (in `server/.env`, as a Codespaces secret, or in the host's settings) and restart the server.
+
+The server then adds every active full member (no bots, guests or deactivated accounts) as an **employee** with default
+balances, shortly after it starts and every six hours. Admins also get a **Sync from Slack** button on the Users page.
+People who already have an account are never changed, and nobody is removed.
+
 ## 6. Deploy from GitHub (run it without your own computer)
 
 The server can serve the built website itself, so one service hosts everything at one address. Any host
@@ -131,7 +141,7 @@ that deploys from a GitHub repository works (Render, Railway, Fly.io, Azure App 
 | `JWT_SECRET` | a new long random value |
 | `APP_URL` and `CLIENT_ORIGIN` | the public `https://` address of the site |
 | `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` | the first admin; use a strong password. With `NODE_ENV=production` the default password is refused and no admin is created |
-| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_TEAM_ID` | see section 5 |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_TEAM_ID`, `SLACK_BOT_TOKEN` | see section 5 (`SLACK_BOT_TOKEN` is optional) |
 
 After the first deploy:
 
