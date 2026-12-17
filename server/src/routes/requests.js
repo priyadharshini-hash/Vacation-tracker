@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { approverCondition } from '../lib/approvals.js';
+import { notifyRequestCreated, notifyRequestDecided } from '../lib/slackNotify.js';
 
 const router = Router();
 
@@ -65,6 +66,7 @@ router.post('/', requireAuth, async (req, res) => {
     [req.user.id, leaveTypeId, startDate, endDate, daysRequested, reason || null]
   );
   res.status(201).json(result.rows[0]);
+  notifyRequestCreated(result.rows[0].id);
 });
 
 router.get('/calendar', requireAuth, async (req, res) => {
@@ -203,6 +205,7 @@ router.put('/:id/decide', requireAuth, async (req, res) => {
 
     await client.query('COMMIT');
     res.json(updated.rows[0]);
+    notifyRequestDecided(updated.rows[0].id);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

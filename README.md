@@ -106,13 +106,22 @@ How it behaves:
 
 **Sync Slack members into Users (optional).** To list everyone in the workspace without waiting for them to sign in:
 
-1. In the Slack app, under **OAuth & Permissions** > **Bot Token Scopes**, add `users:read` and `users:read.email`.
+1. In the Slack app, under **OAuth & Permissions** > **Bot Token Scopes**, add `users:read`, `users:read.email` and `chat:write`.
 2. Click **Install to Workspace** (or **Reinstall**) and approve, then copy the **Bot User OAuth Token** (`xoxb-...`).
 3. Set it as `SLACK_BOT_TOKEN` (in `server/.env`, as a Codespaces secret, or in the host's settings) and restart the server.
 
 The server then adds every active full member (no bots, guests or deactivated accounts) as an **employee** with default
 balances, shortly after it starts and every six hours. Admins also get a **Sync from Slack** button on the Users page.
 People who already have an account are never changed, and nobody is removed.
+
+**Slack notifications.** With the same bot token and the extra bot scope `chat:write` (add it, then **Reinstall**),
+the app sends direct messages from "Numrah Leaves":
+
+- a new request goes to its approvers (the team's approvers and the person's manager, or the admins if there is
+  nobody else), with a link to Team Requests, and the employee gets a confirmation saying who it went to;
+- when a request is approved or rejected, the employee is told and by whom.
+
+People are matched to Slack by email. A Slack problem never blocks a request; it is only logged.
 
 ## 6. Deploy from GitHub (run it without your own computer)
 
