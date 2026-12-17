@@ -1,0 +1,29 @@
+{
+  "name": "Numrah Leaves Tracker",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [5173, 4000],
+  "portsAttributes": {
+    "5173": { "label": "Leaves Tracker (open this one)", "onAutoForward": "notify" },
+    "4000": { "label": "API", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "secrets": {
+    "SLACK_CLIENT_ID": {
+      "description": "Client ID of the Slack app (Slack app > Basic Information > App Credentials). Needed for Sign in with Slack."
+    },
+    "SLACK_CLIENT_SECRET": {
+      "description": "Client Secret of the Slack app (same page). Keep it private."
+    },
+    "SLACK_TEAM_ID": {
+      "description": "Slack workspace ID, the part starting with T in app.slack.com/client/T.../..."
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint"]
+    }
+  }
+}

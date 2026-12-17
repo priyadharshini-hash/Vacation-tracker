@@ -142,6 +142,28 @@ After the first deploy:
 
 Every merge into `main` redeploys automatically on most hosts. New database migrations run on start.
 
+## 7. Try it in GitHub Codespaces (no own computer needed)
+
+A codespace is a temporary cloud computer that GitHub builds from this repository (Node plus a PostgreSQL
+database, configured in `.devcontainer/`). It is good for trying the app, including Sign in with Slack. It sleeps
+when idle and has a monthly free allowance, so use a hosting service (section 6) for the real team rollout.
+
+1. **Add the Slack secrets first** (so Slack login is ON when the codespace is created). On GitHub open
+   **Settings > Codespaces > Secrets** (your account settings, not the repo's), add `SLACK_CLIENT_ID`,
+   `SLACK_CLIENT_SECRET` and `SLACK_TEAM_ID`, and give each access to this repository.
+2. On the repository page click **Code > Codespaces > Create codespace on main** and wait until the terminal
+   shows "Setup finished". It prints the site address, the Slack redirect address and a random admin password.
+3. **Register the redirect address in Slack:** in your Slack app (**OAuth & Permissions > Redirect URLs**) add the
+   `.../api/auth/slack/callback` address printed in the terminal and click **Save URLs**. A codespace's address is
+   fixed for the life of that codespace, but a new codespace gets a new address.
+4. **Start the app:** `bash .devcontainer/start.sh`.
+5. Open the **Ports** tab, find port **5173 (Leaves Tracker)** and open its address in the browser (sign in to
+   GitHub if asked), then click **Sign in with Slack**. Admin email login is at `<address>/login?email=1`.
+
+Ports are private by default (only you, signed in to GitHub, can open them). Setting port 5173 to **Public**
+exposes the app to anyone with the link; Slack sign-in still only admits your workspace, but do not leave it public
+longer than needed. Stop the codespace when you are done (**Codespaces > Stop**) to save your free hours.
+
 ## Notes on the leave balance model
 
 - Each employee has one balance row per (leave type, year), with an `allotted_days` and `used_days` count.
