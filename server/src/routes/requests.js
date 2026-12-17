@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
+import { approverCondition } from '../lib/approvals.js';
 
 const router = Router();
 
@@ -109,20 +110,19 @@ router.get('/calendar', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
-router.get('/team', requireAuth, requireRole('manager', 'admin'), async (req, res) => {
-  const params = [];
-  let whereClause = "r.status = 'pending'";
-  if (req.user.role === 'manager') {
-    params.push(req.user.id);
-    whereClause += ` AND u.manager_id = $${params.length}`;
-  }
+// Pending requests the caller may decide: everyone's for admins; for others, their direct reports and the
+// members of every team they approve for.
+router.get('/team', requireAuth, async (req, res) => {
+  const params = req.user.role === 'admin' ? [] : [req.user.id];
+  const whereClause = `r.status = 'pending' AND ${approverCondition(req.user, 1)}`;
 
   const result = await pool.query(
-    `SELECT r.id, r.user_id AS "userId", u.name AS "userName", r.leave_type_id AS "leaveTypeId",
+    `SELECT r.id, r.user_id AS "userId", u.name AS "userName", t.name AS "teamName", r.leave_type_id AS "leaveTypeId",
             lt.name AS "leaveTypeName", r.start_date AS "startDate", r.end_date AS "endDate",
             r.days_requested AS "daysRequested", r.status, r.reason, r.created_at AS "createdAt"
      FROM leave_requests r
      JOIN users u ON u.id = r.user_id
+     LEFT JOIN teams t ON t.id = u.team_id
      JOIN leave_types lt ON lt.id = r.leave_type_id
      WHERE ${whereClause}
      ORDER BY r.created_at ASC`,
@@ -131,7 +131,7 @@ router.get('/team', requireAuth, requireRole('manager', 'admin'), async (req, re
   res.json(result.rows);
 });
 
-router.put('/:id/decide', requireAuth, requireRole('manager', 'admin'), async (req, res) => {
+router.put('/:id/decide', requireAuth, async (req, res) => {
   const { status } = req.body;
   if (!['approved', 'rejected'].includes(status)) {
     return res.status(400).json({ error: "status must be 'approved' or 'rejected'" });
@@ -142,13 +142,13 @@ router.put('/:id/decide', requireAuth, requireRole('manager', 'admin'), async (r
     await client.query('BEGIN');
 
     const reqResult = await client.query(
-      `SELECT r.*, u.manager_id AS "managerId", lt.is_unlimited AS "isUnlimited"
+      `SELECT r.*, lt.is_unlimited AS "isUnlimited", (${approverCondition(req.user, 2)}) AS "canDecide"
        FROM leave_requests r
        JOIN users u ON u.id = r.user_id
        JOIN leave_types lt ON lt.id = r.leave_type_id
        WHERE r.id = $1
        FOR UPDATE OF r`,
-      [req.params.id]
+      req.user.role === 'admin' ? [req.params.id] : [req.params.id, req.user.id]
     );
     const request = reqResult.rows[0];
     if (!request) {
@@ -159,9 +159,9 @@ router.put('/:id/decide', requireAuth, requireRole('manager', 'admin'), async (r
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Request has already been decided' });
     }
-    if (req.user.role === 'manager' && request.managerId !== req.user.id) {
+    if (!request.canDecide) {
       await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'You can only decide requests for your direct reports' });
+      return res.status(403).json({ error: 'You can only decide requests for your direct reports or the teams you approve for' });
     }
 
     if (status === 'approved') {

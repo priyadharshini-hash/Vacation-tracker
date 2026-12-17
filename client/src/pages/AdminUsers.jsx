@@ -28,7 +28,7 @@ function initials(name) {
  * Add / edit window. `user` is null when adding a person.
  * Editing saves the profile and any changed yearly allowances together with one Save.
  */
-function UserDialog({ user, users, leaveTypes, departments, locations, year, onClose, onDone }) {
+function UserDialog({ user, users, teams, leaveTypes, departments, locations, year, onClose, onDone }) {
   const { token, user: me } = useAuth();
   const isNew = !user;
   const [name, setName] = useState(user?.name ?? '');
@@ -36,6 +36,7 @@ function UserDialog({ user, users, leaveTypes, departments, locations, year, onC
   const [password, setPassword] = useState('');
   const [role, setRole] = useState(user?.role ?? 'employee');
   const [managerId, setManagerId] = useState(user?.managerId ? String(user.managerId) : '');
+  const [teamId, setTeamId] = useState(user?.teamId ? String(user.teamId) : '');
   const [department, setDepartment] = useState(user?.department ?? '');
   const [location, setLocation] = useState(user?.location ?? '');
   const [allowances, setAllowances] = useState(null); // { [leaveTypeId]: { allotted: string, used: number, original: string } }
@@ -82,6 +83,7 @@ function UserDialog({ user, users, leaveTypes, departments, locations, year, onC
         name: name.trim(),
         role,
         managerId: managerId ? Number(managerId) : null,
+        teamId: teamId ? Number(teamId) : null,
         department: department.trim() || null,
         location: location.trim() || null,
       };
@@ -160,6 +162,17 @@ function UserDialog({ user, users, leaveTypes, departments, locations, year, onC
             </select>
           </label>
           <label className="field">
+            Team (its approvers also decide their leave)
+            <select id="user-team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">No team</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
             Department
             <input id="user-department" list="department-options" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="e.g. Shared Services" />
           </label>
@@ -228,21 +241,26 @@ export function AdminUsers() {
   const { token, user: me } = useAuth();
   const [users, setUsers] = useState([]);
   const [leaveTypes, setLeaveTypes] = useState([]);
+  const [teams, setTeams] = useState([]);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState(null); // null | { user: object | null }
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slackSync, setSlackSync] = useState(false); // true when the server has a Slack bot token
+  const [syncing, setSyncing] = useState(false);
   const year = new Date().getFullYear();
 
   async function load() {
-    const [list, types] = await Promise.all([api.getUsers(token), api.getLeaveTypes(token)]);
+    const [list, types, teamList] = await Promise.all([api.getUsers(token), api.getLeaveTypes(token), api.getTeams(token)]);
     setUsers(list);
     setLeaveTypes(types);
+    setTeams(teamList);
     setLoading(false);
   }
 
   useEffect(() => {
+    api.getSlackSync(token).then((r) => setSlackSync(r.configured)).catch(() => {});
     load().catch((err) => {
       setError(err.message);
       setLoading(false);
@@ -256,8 +274,24 @@ export function AdminUsers() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return users;
-    return users.filter((u) => [u.name, u.email, u.department, u.location, u.role, u.managerName].filter(Boolean).some((v) => v.toLowerCase().includes(q)));
+    return users.filter((u) => [u.name, u.email, u.teamName, u.department, u.location, u.role, u.managerName].filter(Boolean).some((v) => v.toLowerCase().includes(q)));
   }, [users, query]);
+
+  async function syncFromSlack() {
+    setNotice('');
+    setError('');
+    setSyncing(true);
+    try {
+      const r = await api.syncFromSlack(token);
+      await load();
+      if (r.added === 0) setNotice(`Everyone in Slack (${r.found} people) already has an account.`);
+      else setNotice(`Added ${r.added} ${r.added === 1 ? 'person' : 'people'} from Slack as employees: ${r.addedNames.join(', ')}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function handleDone(message) {
     await load();
@@ -271,16 +305,23 @@ export function AdminUsers() {
     <div className="page">
       <div className="panel-header">
         <h2 className="panel-title">Users</h2>
-        <button
-          onClick={() => {
-            setNotice('');
-            setDialog({ user: null });
-          }}
-        >
-          + Add user
-        </button>
+        <div className="panel-actions">
+          {slackSync && (
+            <button className="secondary-outline" onClick={syncFromSlack} disabled={syncing}>
+              {syncing ? 'Syncing...' : 'Sync from Slack'}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setNotice('');
+              setDialog({ user: null });
+            }}
+          >
+            + Add user
+          </button>
+        </div>
       </div>
-      <p className="muted-small">Use the pen to change a person's role, manager, department, location or yearly leave days.</p>
+      <p className="muted-small">Use the pen to change a person's role, team, manager, department, location or yearly leave days.</p>
 
       {error && <p className="form-error">{error}</p>}
       {notice && <p className="form-success">{notice}</p>}
@@ -288,7 +329,7 @@ export function AdminUsers() {
       <input
         className="user-search"
         type="search"
-        placeholder="Search by name, email, department, location or role"
+        placeholder="Search by name, email, team, department, location or role"
         aria-label="Search users"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -300,6 +341,7 @@ export function AdminUsers() {
             <tr>
               <th>Person</th>
               <th>Role</th>
+              <th>Team</th>
               <th>Department</th>
               <th>Location</th>
               <th>Manager</th>
@@ -324,6 +366,7 @@ export function AdminUsers() {
                 <td>
                   <span className={`role-pill role-${u.role}`}>{u.role}</span>
                 </td>
+                <td>{u.teamName || '-'}</td>
                 <td>{u.department || '-'}</td>
                 <td>{u.location || '-'}</td>
                 <td>{u.managerName || '-'}</td>
@@ -344,7 +387,7 @@ export function AdminUsers() {
             ))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={6} className="empty-row">
+                <td colSpan={7} className="empty-row">
                   No users match "{query}".
                 </td>
               </tr>
@@ -358,6 +401,7 @@ export function AdminUsers() {
           key={dialog.user?.id ?? 'new'}
           user={dialog.user}
           users={users}
+          teams={teams}
           leaveTypes={leaveTypes}
           departments={departments}
           locations={locations}
