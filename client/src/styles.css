@@ -200,6 +200,12 @@ body {
   margin-bottom: 0.75rem;
 }
 
+.panel-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .panel-header h3 {
   margin: 0;
 }
@@ -669,20 +675,6 @@ body {
   padding: 1.5rem;
   font-size: 0.85rem;
   color: var(--ink);
-}
-
-.store-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  background: #111;
-  color: white;
-  border-radius: 6px;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.85rem;
-  font-weight: 500;
-  opacity: 0.85;
-  cursor: not-allowed;
 }
 
 /* Integrations */

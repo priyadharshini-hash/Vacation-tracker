@@ -12,6 +12,7 @@ import requestRoutes from './routes/requests.js';
 import holidayRoutes from './routes/holidays.js';
 import metaRoutes from './routes/meta.js';
 import calendarRoutes from './routes/calendar.js';
+import { startSlackSyncSchedule } from './lib/slackSync.js';
 
 dotenv.config();
 
@@ -62,4 +63,5 @@ process.on('unhandledRejection', (err) => {
 const port = process.env.PORT || 4000;
 app.listen(port, () => {
   console.log(`Leaves tracker listening on port ${port}`);
+  startSlackSyncSchedule();
 });

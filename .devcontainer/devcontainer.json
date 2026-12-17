@@ -17,6 +17,9 @@
     "SLACK_CLIENT_SECRET": {
       "description": "Client Secret of the Slack app (same page). Keep it private."
     },
+    "SLACK_BOT_TOKEN": {
+      "description": "Optional. Bot User OAuth Token (xoxb-...) of the Slack app, with users:read and users:read.email. Syncs workspace members into Users."
+    },
     "SLACK_TEAM_ID": {
       "description": "Slack workspace ID, the part starting with T in app.slack.com/client/T.../..."
     }
