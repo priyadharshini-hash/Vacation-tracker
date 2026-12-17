@@ -10,6 +10,7 @@
     "4000": { "label": "API", "onAutoForward": "silent" }
   },
   "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "nohup bash .devcontainer/start.sh > /tmp/leaves-app.log 2>&1 &",
   "secrets": {
     "SLACK_CLIENT_ID": {
       "description": "Client ID of the Slack app (Slack app > Basic Information > App Credentials). Needed for Sign in with Slack."

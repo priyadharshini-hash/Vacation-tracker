@@ -175,7 +175,8 @@ when idle and has a monthly free allowance, so use a hosting service (section 6)
 3. **Register the redirect address in Slack:** in your Slack app (**OAuth & Permissions > Redirect URLs**) add the
    `.../api/auth/slack/callback` address printed in the terminal and click **Save URLs**. A codespace's address is
    fixed for the life of that codespace, but a new codespace gets a new address.
-4. **Start the app:** `bash .devcontainer/start.sh`.
+4. **The app starts by itself** every time the codespace starts (its output goes to `/tmp/leaves-app.log`). To run it
+   by hand instead, stop it and use `bash .devcontainer/start.sh`.
 5. Open the **Ports** tab, find port **5173 (Leaves Tracker)** and open its address in the browser (sign in to
    GitHub if asked), then click **Sign in with Slack**. Admin email login is at `<address>/login?email=1`.
 
