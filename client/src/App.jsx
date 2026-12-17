@@ -99,13 +99,7 @@ export function App() {
         </Routes>
         {!isLoginPage && (
           <footer className="app-footer">
-            <span>Copyright Numrah &copy; {new Date().getFullYear()} &middot; Manage your PTO from your mobile:</span>
-            <span className="store-btn" title="Mobile apps coming soon">
-              Download for iOS
-            </span>
-            <span className="store-btn" title="Mobile apps coming soon">
-              Download for Android
-            </span>
+            <span>Copyright Numrah &copy; {new Date().getFullYear()}</span>
           </footer>
         )}
       </div>
