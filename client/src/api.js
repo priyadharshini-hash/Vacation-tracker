@@ -37,6 +37,11 @@ export const api = {
   getBalances: (token, userId) => request(`/users/${userId}/balances`, { token }),
   setBalance: (token, userId, body) => request(`/users/${userId}/balances`, { method: 'PUT', body, token }),
 
+  getTeams: (token) => request('/teams', { token }),
+  createTeam: (token, body) => request('/teams', { method: 'POST', body, token }),
+  updateTeam: (token, id, body) => request(`/teams/${id}`, { method: 'PUT', body, token }),
+  deleteTeam: (token, id) => request(`/teams/${id}`, { method: 'DELETE', token }),
+
   getMyRequests: (token) => request('/requests/mine', { token }),
   createRequest: (token, body) => request('/requests', { method: 'POST', body, token }),
   getTeamRequests: (token) => request('/requests/team', { token }),

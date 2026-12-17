@@ -10,9 +10,11 @@ const router = Router();
 router.get('/', requireAuth, requireRole('admin'), async (req, res) => {
   const result = await pool.query(`
     SELECT u.id, u.name, u.email, u.role, u.department, u.location,
-           u.manager_id AS "managerId", m.name AS "managerName"
+           u.manager_id AS "managerId", m.name AS "managerName",
+           u.team_id AS "teamId", t.name AS "teamName"
     FROM users u
     LEFT JOIN users m ON m.id = u.manager_id
+    LEFT JOIN teams t ON t.id = u.team_id
     ORDER BY u.name
   `);
   res.json(result.rows);
@@ -36,7 +38,7 @@ router.post('/slack-sync', requireAuth, requireRole('admin'), async (req, res) =
 });
 
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
-  const { name, email, password, role, managerId, department, location } = req.body;
+  const { name, email, password, role, managerId, department, location, teamId } = req.body;
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: 'name, email, password, and role are required' });
   }
@@ -47,10 +49,10 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const hash = await bcrypt.hash(password, 10);
     const result = await pool.query(
-      `INSERT INTO users (name, email, password_hash, role, manager_id, department, location)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, name, email, role, manager_id AS "managerId", department, location`,
-      [name, email, hash, role, managerId || null, department || null, location || null]
+      `INSERT INTO users (name, email, password_hash, role, manager_id, department, location, team_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, name, email, role, manager_id AS "managerId", department, location, team_id AS "teamId"`,
+      [name, email, hash, role, managerId || null, department || null, location || null, teamId || null]
     );
 
     await createDefaultBalances(result.rows[0].id);
@@ -91,9 +93,10 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
        role = COALESCE($2, role),
        manager_id = CASE WHEN $3 THEN $4 ELSE manager_id END,
        department = CASE WHEN $5 THEN $6 ELSE department END,
-       location = CASE WHEN $7 THEN $8 ELSE location END
+       location = CASE WHEN $7 THEN $8 ELSE location END,
+       team_id = CASE WHEN $10 THEN $11 ELSE team_id END
      WHERE id = $9
-     RETURNING id, name, email, role, manager_id AS "managerId", department, location`,
+     RETURNING id, name, email, role, manager_id AS "managerId", department, location, team_id AS "teamId"`,
     [
       name !== undefined ? String(name).trim() : null,
       role,
@@ -104,6 +107,8 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
       has('location'),
       clean(location),
       targetId,
+      has('teamId'),
+      req.body.teamId ? Number(req.body.teamId) : null,
     ]
   );
   if (result.rows.length === 0) {

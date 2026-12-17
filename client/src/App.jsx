@@ -11,6 +11,7 @@ import { RequestLeavePage } from './pages/RequestLeavePage.jsx';
 import { TeamRequests } from './pages/TeamRequests.jsx';
 import { AdminUsers } from './pages/AdminUsers.jsx';
 import { AdminLeaveTypes } from './pages/AdminLeaveTypes.jsx';
+import { AdminTeams } from './pages/AdminTeams.jsx';
 import { Integrations } from './pages/Integrations.jsx';
 
 export function App() {
@@ -75,7 +76,7 @@ export function App() {
           <Route
             path="/team"
             element={
-              <ProtectedRoute roles={['manager', 'admin']}>
+              <ProtectedRoute roles={['manager', 'admin']} allow={(u) => u.isApprover}>
                 <TeamRequests />
               </ProtectedRoute>
             }
@@ -85,6 +86,14 @@ export function App() {
             element={
               <ProtectedRoute roles={['admin']}>
                 <AdminUsers />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/teams"
+            element={
+              <ProtectedRoute roles={['admin']}>
+                <AdminTeams />
               </ProtectedRoute>
             }
           />

@@ -174,6 +174,16 @@ Ports are private by default (only you, signed in to GitHub, can open them). Set
 exposes the app to anyone with the link; Slack sign-in still only admits your workspace, but do not leave it public
 longer than needed. Stop the codespace when you are done (**Codespaces > Stop**) to save your free hours.
 
+## Teams and approvers
+
+Admins manage teams under **Teams**: give each team a name, one or more **approvers**, and its **members**. A person
+belongs to at most one team (adding them to a team moves them out of their previous one); anyone can be an approver,
+whatever their role.
+
+A leave request can be approved or rejected by an admin, by the requester's manager, or by any approver of the
+requester's team. Nobody but an admin decides their own request. Approvers see **Team Requests** in the sidebar even if
+their role is employee. A person's team can also be set from the pen on the Users page.
+
 ## Notes on the leave balance model
 
 - Each employee has one balance row per (leave type, year), with an `allotted_days` and `used_days` count.
