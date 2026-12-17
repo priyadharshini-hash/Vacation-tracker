@@ -6,7 +6,6 @@ services:
     runtime: node
     region: frankfurt
     plan: starter            # always on; the free plan sleeps after 15 minutes idle
-    branch: main
     buildCommand: npm run build
     startCommand: npm start  # runs migrations, seeds defaults, starts the server
     healthCheckPath: /api/health

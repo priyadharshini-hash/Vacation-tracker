@@ -214,7 +214,7 @@ docker-compose.yml   Local Postgres instance
 ## Live hosting on Render
 
 `render.yaml` sets up the whole site on [Render](https://render.com): one always-on web service and a Postgres
-database, deployed from `main` on every push.
+database, deployed from the branch the Blueprint is connected to (normally `main`) on every push.
 
 1. In Render choose **New > Blueprint**, connect this GitHub repository and apply it.
 2. Fill in the values it asks for: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` (the first admin, who signs in with Slack),
