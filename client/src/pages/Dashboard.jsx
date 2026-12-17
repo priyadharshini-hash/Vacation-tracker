@@ -415,8 +415,8 @@ export function Dashboard() {
               <strong>{requestsThisYear} requests</strong>
             </div>
             <div className="stat-row">
-              <span>Your approver</span>
-              <strong>{profile?.managerName || 'Not set'}</strong>
+              <span>Your approvers</span>
+              <strong>{profile?.approverNames?.length ? profile.approverNames.join(', ') : 'Admins (no team or manager set)'}</strong>
             </div>
           </div>
         </div>

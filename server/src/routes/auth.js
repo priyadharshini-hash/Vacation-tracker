@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createDefaultBalances } from '../lib/balances.js';
+import { approverNamesFor } from '../lib/approvals.js';
 import { appUrl, buildAuthorizeUrl, fetchSlackIdentity, slackConfigured, slackTeamId } from '../lib/slack.js';
 
 const router = Router();
@@ -136,7 +137,9 @@ router.get('/me', requireAuth, async (req, res) => {
      WHERE u.id = $1`,
     [req.user.id]
   );
-  res.json({ user: result.rows[0] });
+  const user = result.rows[0];
+  if (user) user.approverNames = await approverNamesFor(user.id);
+  res.json({ user });
 });
 
 export default router;
