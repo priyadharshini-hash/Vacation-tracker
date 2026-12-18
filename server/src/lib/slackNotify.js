@@ -54,7 +54,13 @@ async function dm(email, text, blocks) {
 
 /** The email of a Slack user (used to match whoever clicked a button to their account here). */
 export async function emailForSlackUser(slackUserId) {
-  const data = await slackApi('users.info', { user: slackUserId });
+  // users.info (like other read methods) ignores JSON bodies; its arguments must be form/query parameters.
+  const res = await fetch(`${slackBase()}/api/users.info?user=${encodeURIComponent(slackUserId)}`, {
+    headers: { Authorization: `Bearer ${botToken()}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!data?.ok) throw new Error(`users.info: ${data?.error || res.status}`);
   return data.user?.profile?.email || null;
 }
 
