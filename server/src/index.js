@@ -13,6 +13,7 @@ import holidayRoutes from './routes/holidays.js';
 import metaRoutes from './routes/meta.js';
 import calendarRoutes from './routes/calendar.js';
 import teamRoutes from './routes/teams.js';
+import slackActionRoutes from './routes/slackActions.js';
 import { startSlackSyncSchedule } from './lib/slackSync.js';
 
 dotenv.config();
@@ -36,6 +37,7 @@ app.use('/api/holidays', holidayRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/teams', teamRoutes);
+app.use('/api/slack', slackActionRoutes);
 
 // Unknown API paths are a JSON 404, never the web page.
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

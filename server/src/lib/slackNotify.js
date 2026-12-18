@@ -44,11 +44,29 @@ async function slackIdFor(email) {
   }
 }
 
-async function dm(email, text) {
+/** Send a direct message; returns { channel, ts } of the message, or null when the person isn't on Slack. */
+async function dm(email, text, blocks) {
   const id = await slackIdFor(email);
-  if (!id) return false;
-  await slackApi('chat.postMessage', { channel: id, text, unfurl_links: false });
-  return true;
+  if (!id) return null;
+  const sent = await slackApi('chat.postMessage', { channel: id, text, blocks, unfurl_links: false });
+  return { channel: sent.channel, ts: sent.ts };
+}
+
+/** The email of a Slack user (used to match whoever clicked a button to their account here). */
+export async function emailForSlackUser(slackUserId) {
+  const data = await slackApi('users.info', { user: slackUserId });
+  return data.user?.profile?.email || null;
+}
+
+/** Reply to a button click with a message only the clicker sees. */
+export async function replyPrivately(responseUrl, text) {
+  if (!responseUrl) return;
+  await fetch(responseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ response_type: 'ephemeral', replace_original: false, text }),
+    signal: AbortSignal.timeout(10000),
+  });
 }
 
 function formatDate(d) {
@@ -103,23 +121,66 @@ export function notifyRequestCreated(requestId) {
     if (!r) return;
     const approvers = await approversFor(r);
     const reason = r.reason ? `\n>${clean(r.reason)}` : '';
-    const review = `<${appUrl()}/team|Review it in Numrah Leaves>`;
+    const text = `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}`;
+    const blocks = [
+      { type: 'section', text: { type: 'mrkdwn', text } },
+      {
+        type: 'actions',
+        block_id: `leave_request_${r.id}`,
+        elements: [
+          { type: 'button', action_id: 'leave_approve', value: String(r.id), style: 'primary', text: { type: 'plain_text', text: 'Approve' } },
+          {
+            type: 'button',
+            action_id: 'leave_reject',
+            value: String(r.id),
+            style: 'danger',
+            text: { type: 'plain_text', text: 'Reject' },
+            confirm: {
+              title: { type: 'plain_text', text: 'Reject this request?' },
+              text: { type: 'mrkdwn', text: `${clean(r.user_name)} will be told it was rejected.` },
+              confirm: { type: 'plain_text', text: 'Reject' },
+              deny: { type: 'plain_text', text: 'Cancel' },
+            },
+          },
+          { type: 'button', action_id: 'leave_open', url: `${appUrl()}/team`, text: { type: 'plain_text', text: 'Open in Numrah Leaves' } },
+        ],
+      },
+    ];
     for (const a of approvers) {
-      await dm(a.email, `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}\n${review}`).catch((err) =>
-        console.error('Slack notification to approver failed:', err.message)
-      );
+      try {
+        const sent = await dm(a.email, text, blocks);
+        if (sent) {
+          await pool.query(
+            'INSERT INTO slack_request_messages (request_id, channel, ts) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+            [r.id, sent.channel, sent.ts]
+          );
+        }
+      } catch (err) {
+        console.error('Slack notification to approver failed:', err.message);
+      }
     }
     const who = approvers.length ? approvers.map((a) => a.name).join(', ') : 'an admin';
     await dm(r.user_email, `:outbox_tray: Your *${clean(r.leave_type)}* request for ${dates(r)} was sent to ${clean(who)} for approval.`);
   });
 }
 
-/** A decision: tell the employee. */
+/** A decision: tell the employee, and replace the buttons in every approver's message with the outcome. */
 export function notifyRequestDecided(requestId) {
   run('decision', async () => {
     const r = await loadRequest(requestId);
     if (!r) return;
     const by = r.decider_name ? ` by ${clean(r.decider_name)}` : '';
+    const outcome = r.status === 'approved' ? `:white_check_mark: *Approved*${by}` : `:x: *Rejected*${by}`;
+    const summary = `*${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}`;
+    const sent = await pool.query('SELECT channel, ts FROM slack_request_messages WHERE request_id = $1', [r.id]);
+    for (const m of sent.rows) {
+      await slackApi('chat.update', {
+        channel: m.channel,
+        ts: m.ts,
+        text: `${summary}\n${outcome}`,
+        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${summary}\n${outcome}` } }],
+      }).catch((err) => console.error('Slack message update failed:', err.message));
+    }
     const text =
       r.status === 'approved'
         ? `:white_check_mark: Your *${clean(r.leave_type)}* request for ${dates(r)} was *approved*${by}.`

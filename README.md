@@ -123,6 +123,16 @@ the app sends direct messages from "Numrah Leaves":
 
 People are matched to Slack by email. A Slack problem never blocks a request; it is only logged.
 
+**Approve / Reject in Slack.** Approvers' messages carry **Approve** and **Reject** buttons. To turn them on:
+
+1. In the Slack app, open **Interactivity & Shortcuts**, switch it on and set the Request URL to
+   `https://<your-site>/api/slack/actions`.
+2. Copy the **Signing Secret** from **Basic Information** into `SLACK_SIGNING_SECRET` on the server.
+
+The person who clicks is matched to their account by email and must be allowed to decide the request (the same rules
+as the website). Once a request is decided, in Slack or on the website, every approver's message is updated to show
+the outcome and the buttons disappear.
+
 ## 6. Deploy from GitHub (run it without your own computer)
 
 The server can serve the built website itself, so one service hosts everything at one address. Any host
