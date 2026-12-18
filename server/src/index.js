@@ -12,6 +12,9 @@ import requestRoutes from './routes/requests.js';
 import holidayRoutes from './routes/holidays.js';
 import metaRoutes from './routes/meta.js';
 import calendarRoutes from './routes/calendar.js';
+import teamRoutes from './routes/teams.js';
+import slackActionRoutes from './routes/slackActions.js';
+import { startSlackSyncSchedule } from './lib/slackSync.js';
 
 dotenv.config();
 
@@ -21,7 +24,7 @@ const app = express();
 // Hosts put a proxy in front of the app; trust it so req.protocol / secure cookies reflect https.
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173' }));
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -33,6 +36,8 @@ app.use('/api/requests', requestRoutes);
 app.use('/api/holidays', holidayRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/calendar', calendarRoutes);
+app.use('/api/teams', teamRoutes);
+app.use('/api/slack', slackActionRoutes);
 
 // Unknown API paths are a JSON 404, never the web page.
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
@@ -62,4 +67,5 @@ process.on('unhandledRejection', (err) => {
 const port = process.env.PORT || 4000;
 app.listen(port, () => {
   console.log(`Leaves tracker listening on port ${port}`);
+  startSlackSyncSchedule();
 });

@@ -141,7 +141,7 @@ export function Sidebar() {
         <NavItem to="/profile" icon={icons.profile} label="My Profile" />
         <NavItem to="/integrations" icon={icons.integrations} label="Integrations" />
 
-        {(user.role === 'manager' || user.role === 'admin') && (
+        {(user.role === 'manager' || user.role === 'admin' || user.isApprover) && (
           <>
             <div className="sidebar-section">Management</div>
             <NavItem to="/team" icon={icons.team} label="Team Requests" />
@@ -150,6 +150,7 @@ export function Sidebar() {
         {user.role === 'admin' && (
           <>
             <NavItem to="/admin/users" icon={icons.users} label="Users" />
+            <NavItem to="/admin/teams" icon={icons.team} label="Teams" />
             <NavItem to="/admin/leave-types" icon={icons.leaveTypes} label="Leave Types" />
           </>
         )}

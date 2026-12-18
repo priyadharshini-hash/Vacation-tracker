@@ -1,0 +1,47 @@
+# Render blueprint: one web service (API + built web pages) and one Postgres database.
+# In Render: New > Blueprint > pick this repository. Values marked "sync: false" are asked for once, in Render's form.
+services:
+  - type: web
+    name: numrah-leaves
+    runtime: node
+    region: frankfurt
+    plan: starter            # always on; the free plan sleeps after 15 minutes idle
+    buildCommand: npm run build
+    startCommand: npm start  # runs migrations, seeds defaults, starts the server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: numrah-leaves-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # First admin. They sign in with Slack using this email; the random password is never used.
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_NAME
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true
+      - key: SLACK_CLIENT_ID
+        sync: false
+      - key: SLACK_TEAM_ID
+        sync: false
+      - key: SLACK_CLIENT_SECRET
+        sync: false
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      # Basic Information > Signing Secret; needed for the Approve / Reject buttons in Slack.
+      - key: SLACK_SIGNING_SECRET
+        sync: false
+
+databases:
+  - name: numrah-leaves-db
+    plan: basic-256mb        # kept permanently; the free database is deleted after 30 days
+    region: frankfurt
+    databaseName: numrah_leaves
+    user: numrah_leaves

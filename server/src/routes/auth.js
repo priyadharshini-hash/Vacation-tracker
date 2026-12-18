@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createDefaultBalances } from '../lib/balances.js';
+import { approverNamesFor } from '../lib/approvals.js';
 import { appUrl, buildAuthorizeUrl, fetchSlackIdentity, slackConfigured, slackTeamId } from '../lib/slack.js';
 
 const router = Router();
@@ -127,13 +128,18 @@ router.get('/slack/callback', async (req, res) => {
 router.get('/me', requireAuth, async (req, res) => {
   const result = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.department, u.location, u.created_at AS "createdAt",
-            u.manager_id AS "managerId", m.name AS "managerName"
+            u.manager_id AS "managerId", m.name AS "managerName",
+            u.team_id AS "teamId", t.name AS "teamName",
+            EXISTS (SELECT 1 FROM team_approvers ta WHERE ta.user_id = u.id) AS "isApprover"
      FROM users u
      LEFT JOIN users m ON m.id = u.manager_id
+     LEFT JOIN teams t ON t.id = u.team_id
      WHERE u.id = $1`,
     [req.user.id]
   );
-  res.json({ user: result.rows[0] });
+  const user = result.rows[0];
+  if (user) user.approverNames = await approverNamesFor(user.id);
+  res.json({ user });
 });
 
 export default router;

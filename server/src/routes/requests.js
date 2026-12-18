@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
+import { approverCondition } from '../lib/approvals.js';
+import { notifyRequestCreated, notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
+import { decideRequest } from '../lib/decide.js';
 
 const router = Router();
 
@@ -64,6 +67,87 @@ router.post('/', requireAuth, async (req, res) => {
     [req.user.id, leaveTypeId, startDate, endDate, daysRequested, reason || null]
   );
   res.status(201).json(result.rows[0]);
+  notifyRequestCreated(result.rows[0].id);
+});
+
+// An employee changes their own request (any status). It goes back to 'pending' so it is approved again; if it had
+// been approved, its days are first given back to the balance.
+router.put('/:id', requireAuth, async (req, res) => {
+  const { leaveTypeId, startDate, endDate, reason } = req.body;
+  if (!leaveTypeId || !startDate || !endDate) {
+    return res.status(400).json({ error: 'leaveTypeId, startDate, and endDate are required' });
+  }
+  if (new Date(endDate) < new Date(startDate)) {
+    return res.status(400).json({ error: 'endDate must be on or after startDate' });
+  }
+  const daysRequested = daysBetweenInclusive(startDate, endDate);
+  const year = new Date(startDate).getFullYear();
+
+  const client = await pool.connect();
+  let previousStatus;
+  let row;
+  try {
+    await client.query('BEGIN');
+    const found = await client.query('SELECT * FROM leave_requests WHERE id = $1 AND user_id = $2 FOR UPDATE', [
+      req.params.id,
+      req.user.id,
+    ]);
+    const old = found.rows[0];
+    if (!old) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Request not found' });
+    }
+    previousStatus = old.status;
+
+    const typeResult = await client.query('SELECT is_unlimited FROM leave_types WHERE id = $1', [leaveTypeId]);
+    if (typeResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Unknown leave type' });
+    }
+
+    if (old.status === 'approved') {
+      await client.query(
+        `UPDATE leave_balances SET used_days = GREATEST(used_days - $1, 0)
+         WHERE user_id = $2 AND leave_type_id = $3 AND year = $4`,
+        [old.days_requested, old.user_id, old.leave_type_id, new Date(old.start_date).getFullYear()]
+      );
+    }
+
+    if (!typeResult.rows[0].is_unlimited) {
+      const balanceResult = await client.query(
+        `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
+         FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
+        [req.user.id, leaveTypeId, year]
+      );
+      const balance = balanceResult.rows[0] || { allottedDays: 0, usedDays: 0 };
+      const remaining = Number(balance.allottedDays) - Number(balance.usedDays);
+      if (daysRequested > remaining) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          error: `Insufficient balance: requested ${daysRequested} day(s), ${remaining} day(s) remaining`,
+        });
+      }
+    }
+
+    const updated = await client.query(
+      `UPDATE leave_requests
+       SET leave_type_id = $1, start_date = $2, end_date = $3, days_requested = $4, reason = $5,
+           status = 'pending', decided_by = NULL, decided_at = NULL
+       WHERE id = $6
+       RETURNING id, leave_type_id AS "leaveTypeId", start_date AS "startDate", end_date AS "endDate",
+                 days_requested AS "daysRequested", status, reason, created_at AS "createdAt"`,
+      [leaveTypeId, startDate, endDate, daysRequested, reason || null, req.params.id]
+    );
+    await client.query('COMMIT');
+    row = updated.rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json(row);
+  notifyRequestEdited(row.id, previousStatus);
 });
 
 router.get('/calendar', requireAuth, async (req, res) => {
@@ -109,20 +193,19 @@ router.get('/calendar', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
-router.get('/team', requireAuth, requireRole('manager', 'admin'), async (req, res) => {
-  const params = [];
-  let whereClause = "r.status = 'pending'";
-  if (req.user.role === 'manager') {
-    params.push(req.user.id);
-    whereClause += ` AND u.manager_id = $${params.length}`;
-  }
+// Pending requests the caller may decide: everyone's for admins; for others, their direct reports and the
+// members of every team they approve for.
+router.get('/team', requireAuth, async (req, res) => {
+  const params = req.user.role === 'admin' ? [] : [req.user.id];
+  const whereClause = `r.status = 'pending' AND ${approverCondition(req.user, 1)}`;
 
   const result = await pool.query(
-    `SELECT r.id, r.user_id AS "userId", u.name AS "userName", r.leave_type_id AS "leaveTypeId",
+    `SELECT r.id, r.user_id AS "userId", u.name AS "userName", t.name AS "teamName", r.leave_type_id AS "leaveTypeId",
             lt.name AS "leaveTypeName", r.start_date AS "startDate", r.end_date AS "endDate",
             r.days_requested AS "daysRequested", r.status, r.reason, r.created_at AS "createdAt"
      FROM leave_requests r
      JOIN users u ON u.id = r.user_id
+     LEFT JOIN teams t ON t.id = u.team_id
      JOIN leave_types lt ON lt.id = r.leave_type_id
      WHERE ${whereClause}
      ORDER BY r.created_at ASC`,
@@ -131,84 +214,11 @@ router.get('/team', requireAuth, requireRole('manager', 'admin'), async (req, re
   res.json(result.rows);
 });
 
-router.put('/:id/decide', requireAuth, requireRole('manager', 'admin'), async (req, res) => {
-  const { status } = req.body;
-  if (!['approved', 'rejected'].includes(status)) {
-    return res.status(400).json({ error: "status must be 'approved' or 'rejected'" });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    const reqResult = await client.query(
-      `SELECT r.*, u.manager_id AS "managerId", lt.is_unlimited AS "isUnlimited"
-       FROM leave_requests r
-       JOIN users u ON u.id = r.user_id
-       JOIN leave_types lt ON lt.id = r.leave_type_id
-       WHERE r.id = $1
-       FOR UPDATE OF r`,
-      [req.params.id]
-    );
-    const request = reqResult.rows[0];
-    if (!request) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Request not found' });
-    }
-    if (request.status !== 'pending') {
-      await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Request has already been decided' });
-    }
-    if (req.user.role === 'manager' && request.managerId !== req.user.id) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'You can only decide requests for your direct reports' });
-    }
-
-    if (status === 'approved') {
-      const year = new Date(request.start_date).getFullYear();
-      const balanceResult = await client.query(
-        `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
-         FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3
-         FOR UPDATE`,
-        [request.user_id, request.leave_type_id, year]
-      );
-      const balance = balanceResult.rows[0] || { allottedDays: 0, usedDays: 0 };
-      const remaining = Number(balance.allottedDays) - Number(balance.usedDays);
-      if (!request.isUnlimited && Number(request.days_requested) > remaining) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          error: `Cannot approve: only ${remaining} day(s) remaining for this employee`,
-        });
-      }
-
-      // Upsert so unlimited types still track days taken even without a pre-created balance row.
-      await client.query(
-        `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days)
-         VALUES ($2, $3, $4, 0, $1)
-         ON CONFLICT (user_id, leave_type_id, year)
-         DO UPDATE SET used_days = leave_balances.used_days + EXCLUDED.used_days`,
-        [request.days_requested, request.user_id, request.leave_type_id, year]
-      );
-    }
-
-    const updated = await client.query(
-      `UPDATE leave_requests
-       SET status = $1, decided_by = $2, decided_at = now()
-       WHERE id = $3
-       RETURNING id, user_id AS "userId", leave_type_id AS "leaveTypeId", start_date AS "startDate",
-                 end_date AS "endDate", days_requested AS "daysRequested", status, reason,
-                 decided_by AS "decidedBy", decided_at AS "decidedAt"`,
-      [status, req.user.id, req.params.id]
-    );
-
-    await client.query('COMMIT');
-    res.json(updated.rows[0]);
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+router.put('/:id/decide', requireAuth, async (req, res) => {
+  const result = await decideRequest(req.params.id, req.user, req.body.status);
+  if (!result.ok) return res.status(result.code).json({ error: result.error });
+  res.json(result.row);
+  notifyRequestDecided(result.row.id);
 });
 
 export default router;

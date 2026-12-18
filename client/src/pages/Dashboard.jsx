@@ -357,7 +357,12 @@ export function Dashboard() {
                       {r.endDate !== r.startDate && ` - ${formatDate(r.endDate)}`} &middot; {Number(r.daysRequested)}d
                     </div>
                   </div>
-                  {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                  <span className="upcoming-actions">
+                    {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                    <Link to={`/request/${r.id}`} className="text-link">
+                      Edit
+                    </Link>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -415,8 +420,8 @@ export function Dashboard() {
               <strong>{requestsThisYear} requests</strong>
             </div>
             <div className="stat-row">
-              <span>Your approver</span>
-              <strong>{profile?.managerName || 'Not set'}</strong>
+              <span>Your approvers</span>
+              <strong>{profile?.approverNames?.length ? profile.approverNames.join(', ') : 'Admins (no team or manager set)'}</strong>
             </div>
           </div>
         </div>

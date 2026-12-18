@@ -104,6 +104,39 @@ How it behaves:
 - Without `SLACK_TEAM_ID`, only people who already have an account can sign in (nobody is auto-created).
 - Email and password login keeps working alongside Slack.
 
+**Sync Slack members into Users (optional).** To list everyone in the workspace without waiting for them to sign in:
+
+1. In the Slack app, under **OAuth & Permissions** > **Bot Token Scopes**, add `users:read`, `users:read.email` and `chat:write`.
+2. Click **Install to Workspace** (or **Reinstall**) and approve, then copy the **Bot User OAuth Token** (`xoxb-...`).
+3. Set it as `SLACK_BOT_TOKEN` (in `server/.env`, as a Codespaces secret, or in the host's settings) and restart the server.
+
+The server then adds every active full member (no bots, guests or deactivated accounts) as an **employee** with default
+balances, shortly after it starts and every six hours. Admins also get a **Sync from Slack** button on the Users page.
+People who already have an account are never changed, and nobody is removed.
+
+**Slack notifications.** With the same bot token and the extra bot scope `chat:write` (add it, then **Reinstall**),
+the app sends direct messages from "Numrah Leaves":
+
+- a new request goes to its approvers (the team's approvers and the person's manager, or the admins if there is
+  nobody else), with a link to Team Requests, and the employee gets a confirmation saying who it went to;
+- when a request is approved or rejected, the employee is told and by whom.
+
+People are matched to Slack by email. A Slack problem never blocks a request; it is only logged.
+
+**Changing a request.** People can change their own requests (from **Profile** or the dashboard's upcoming
+leaves), whatever their status. A changed request goes back to *pending* and its approvers are asked again in
+Slack; if it had been approved, its days return to the balance until it is approved again.
+
+**Approve / Reject in Slack.** Approvers' messages carry **Approve** and **Reject** buttons. To turn them on:
+
+1. In the Slack app, open **Interactivity & Shortcuts**, switch it on and set the Request URL to
+   `https://<your-site>/api/slack/actions`.
+2. Copy the **Signing Secret** from **Basic Information** into `SLACK_SIGNING_SECRET` on the server.
+
+The person who clicks is matched to their account by email and must be allowed to decide the request (the same rules
+as the website). Once a request is decided, in Slack or on the website, every approver's message is updated to show
+the outcome and the buttons disappear.
+
 ## 6. Deploy from GitHub (run it without your own computer)
 
 The server can serve the built website itself, so one service hosts everything at one address. Any host
@@ -131,7 +164,7 @@ that deploys from a GitHub repository works (Render, Railway, Fly.io, Azure App 
 | `JWT_SECRET` | a new long random value |
 | `APP_URL` and `CLIENT_ORIGIN` | the public `https://` address of the site |
 | `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` | the first admin; use a strong password. With `NODE_ENV=production` the default password is refused and no admin is created |
-| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_TEAM_ID` | see section 5 |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_TEAM_ID`, `SLACK_BOT_TOKEN` | see section 5 (`SLACK_BOT_TOKEN` is optional) |
 
 After the first deploy:
 
@@ -156,13 +189,24 @@ when idle and has a monthly free allowance, so use a hosting service (section 6)
 3. **Register the redirect address in Slack:** in your Slack app (**OAuth & Permissions > Redirect URLs**) add the
    `.../api/auth/slack/callback` address printed in the terminal and click **Save URLs**. A codespace's address is
    fixed for the life of that codespace, but a new codespace gets a new address.
-4. **Start the app:** `bash .devcontainer/start.sh`.
+4. **The app starts by itself** every time the codespace starts (its output goes to `/tmp/leaves-app.log`). To run it
+   by hand instead, stop it and use `bash .devcontainer/start.sh`.
 5. Open the **Ports** tab, find port **5173 (Leaves Tracker)** and open its address in the browser (sign in to
    GitHub if asked), then click **Sign in with Slack**. Admin email login is at `<address>/login?email=1`.
 
 Ports are private by default (only you, signed in to GitHub, can open them). Setting port 5173 to **Public**
 exposes the app to anyone with the link; Slack sign-in still only admits your workspace, but do not leave it public
 longer than needed. Stop the codespace when you are done (**Codespaces > Stop**) to save your free hours.
+
+## Teams and approvers
+
+Admins manage teams under **Teams**: give each team a name, one or more **approvers**, and its **members**. A person
+belongs to at most one team (adding them to a team moves them out of their previous one); anyone can be an approver,
+whatever their role.
+
+A leave request can be approved or rejected by an admin, by the requester's manager, or by any approver of the
+requester's team. Nobody but an admin decides their own request. Approvers see **Team Requests** in the sidebar even if
+their role is employee. A person's team can also be set from the pen on the Users page.
 
 ## Notes on the leave balance model
 
@@ -180,3 +224,15 @@ server/   Express API, Postgres access, migrations, seed script
 client/   React app (Vite)
 docker-compose.yml   Local Postgres instance
 ```
+
+## Live hosting on Render
+
+`render.yaml` sets up the whole site on [Render](https://render.com): one always-on web service and a Postgres
+database, deployed from the branch the Blueprint is connected to (normally `main`) on every push.
+
+1. In Render choose **New > Blueprint**, connect this GitHub repository and apply it.
+2. Fill in the values it asks for: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` (the first admin, who signs in with Slack),
+   `SLACK_CLIENT_ID`, `SLACK_TEAM_ID`, `SLACK_CLIENT_SECRET`, `SLACK_BOT_TOKEN`.
+3. In the Slack app, add `https://<your-service>.onrender.com/api/auth/slack/callback` as a redirect URL.
+
+The public address is picked up automatically (`RENDER_EXTERNAL_URL`); set `APP_URL` only for a custom domain.
