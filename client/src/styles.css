@@ -840,6 +840,30 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.form-note {
+  background: var(--accent-tint);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+.text-link {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}
+
+.upcoming-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
 .request-form,
 .request-leave-form {
   background: white;

@@ -44,6 +44,7 @@ export const api = {
 
   getMyRequests: (token) => request('/requests/mine', { token }),
   createRequest: (token, body) => request('/requests', { method: 'POST', body, token }),
+  updateRequest: (token, id, body) => request(`/requests/${id}`, { method: 'PUT', body, token }),
   getTeamRequests: (token) => request('/requests/team', { token }),
   decideRequest: (token, id, status) => request(`/requests/${id}/decide`, { method: 'PUT', body: { status }, token }),
   // department / locations: a string or an array of strings (multi-select filters)
@@ -63,5 +64,6 @@ export const api = {
 
   getHolidays: (token, year) => request(`/holidays?year=${year}`, { token }),
   createHoliday: (token, body) => request('/holidays', { method: 'POST', body, token }),
+  updateHoliday: (token, id, body) => request(`/holidays/${id}`, { method: 'PUT', body, token }),
   deleteHoliday: (token, id) => request(`/holidays/${id}`, { method: 'DELETE', token }),
 };

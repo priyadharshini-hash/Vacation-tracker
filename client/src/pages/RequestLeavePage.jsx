@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
 
 export function RequestLeavePage() {
   const { token } = useAuth();
   const navigate = useNavigate();
+  const { id: editId } = useParams();
+  const [editing, setEditing] = useState(null); // the request being changed, when the address is /request/:id
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -15,16 +17,32 @@ export function RequestLeavePage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    api.getLeaveTypes(token).then((types) => {
-      setLeaveTypes(types);
-      setLeaveTypeId(types[0]?.id ?? '');
-    });
-  }, [token]);
+    Promise.all([api.getLeaveTypes(token), editId ? api.getMyRequests(token) : null])
+      .then(([types, mine]) => {
+        setLeaveTypes(types);
+        const existing = mine?.find((r) => String(r.id) === String(editId));
+        if (editId && !existing) {
+          setError('That request was not found.');
+          return;
+        }
+        if (existing) {
+          setEditing(existing);
+          setLeaveTypeId(existing.leaveTypeId);
+          setStartDate(existing.startDate.slice(0, 10));
+          setEndDate(existing.endDate.slice(0, 10));
+          setReason(existing.reason || '');
+        } else {
+          setLeaveTypeId(types[0]?.id ?? '');
+        }
+      })
+      .catch((err) => setError(err.message));
+  }, [token, editId]);
 
   function reset() {
-    setStartDate('');
-    setEndDate('');
-    setReason('');
+    setStartDate(editing ? editing.startDate.slice(0, 10) : '');
+    setEndDate(editing ? editing.endDate.slice(0, 10) : '');
+    setReason(editing ? editing.reason || '' : '');
+    if (editing) setLeaveTypeId(editing.leaveTypeId);
     setError('');
   }
 
@@ -37,7 +55,9 @@ export function RequestLeavePage() {
     }
     setSubmitting(true);
     try {
-      await api.createRequest(token, { leaveTypeId: Number(leaveTypeId), startDate, endDate, reason });
+      const body = { leaveTypeId: Number(leaveTypeId), startDate, endDate, reason };
+      if (editing) await api.updateRequest(token, editing.id, body);
+      else await api.createRequest(token, body);
       navigate('/');
     } catch (err) {
       setError(err.message);
@@ -49,7 +69,13 @@ export function RequestLeavePage() {
   return (
     <div className="page">
       <div className="panel">
-        <h2 className="panel-title">Request Leave</h2>
+        <h2 className="panel-title">{editId ? 'Change Leave Request' : 'Request Leave'}</h2>
+        {editing && editing.status !== 'pending' && (
+          <p className="form-note">
+            This request is <strong>{editing.status}</strong>. Saving your changes sends it back to your approvers to
+            approve again{editing.status === 'approved' ? ', and its days are returned to your balance until then' : ''}.
+          </p>
+        )}
         {error && <p className="form-error">{error}</p>}
         <form className="request-leave-form" onSubmit={handleSubmit}>
           <label>
@@ -81,8 +107,8 @@ export function RequestLeavePage() {
             <button type="button" className="secondary" onClick={reset}>
               Reset
             </button>
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Requesting...' : 'Request Leave'}
+            <button type="submit" disabled={submitting || (editId && !editing)}>
+              {submitting ? 'Saving...' : editId ? 'Save changes' : 'Request Leave'}
             </button>
           </div>
         </form>

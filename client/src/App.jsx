@@ -74,6 +74,14 @@ export function App() {
             }
           />
           <Route
+            path="/request/:id"
+            element={
+              <ProtectedRoute>
+                <RequestLeavePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/team"
             element={
               <ProtectedRoute roles={['manager', 'admin']} allow={(u) => u.isApprover}>

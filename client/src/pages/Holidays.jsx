@@ -19,6 +19,9 @@ export function Holidays() {
   const [date, setDate] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [editingId, setEditingId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editDate, setEditDate] = useState('');
 
   async function load() {
     setLoading(true);
@@ -38,6 +41,28 @@ export function Holidays() {
       await api.createHoliday(token, { name, date });
       setName('');
       setDate('');
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function startEdit(h) {
+    setError('');
+    setEditingId(h.id);
+    setEditName(h.name);
+    setEditDate(String(h.date).slice(0, 10));
+  }
+
+  async function handleSave(id) {
+    setError('');
+    if (!editName.trim() || !editDate) {
+      setError('Name and date are required.');
+      return;
+    }
+    try {
+      await api.updateHoliday(token, id, { name: editName.trim(), date: editDate });
+      setEditingId(null);
       await load();
     } catch (err) {
       setError(err.message);
@@ -85,19 +110,43 @@ export function Holidays() {
               </tr>
             </thead>
             <tbody>
-              {holidays.map((h) => (
-                <tr key={h.id}>
-                  <td>{h.name}</td>
-                  <td>{formatDate(h.date)}</td>
-                  {user.role === 'admin' && (
+              {holidays.map((h) =>
+                editingId === h.id ? (
+                  <tr key={h.id}>
                     <td>
-                      <button className="secondary" onClick={() => handleDelete(h.id)}>
-                        Delete
-                      </button>
+                      <input aria-label="Holiday name" value={editName} onChange={(e) => setEditName(e.target.value)} />
                     </td>
-                  )}
-                </tr>
-              ))}
+                    <td>
+                      <input type="date" aria-label="Holiday date" value={editDate} onChange={(e) => setEditDate(e.target.value)} />
+                    </td>
+                    <td>
+                      <div className="row-actions">
+                        <button onClick={() => handleSave(h.id)}>Save</button>
+                        <button className="secondary" onClick={() => setEditingId(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={h.id}>
+                    <td>{h.name}</td>
+                    <td>{formatDate(h.date)}</td>
+                    {user.role === 'admin' && (
+                      <td>
+                        <div className="row-actions">
+                          <button className="secondary-outline" onClick={() => startEdit(h)}>
+                            Edit
+                          </button>
+                          <button className="secondary" onClick={() => handleDelete(h.id)}>
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                )
+              )}
             </tbody>
           </table>
         )}

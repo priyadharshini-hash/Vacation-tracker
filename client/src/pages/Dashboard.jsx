@@ -357,7 +357,12 @@ export function Dashboard() {
                       {r.endDate !== r.startDate && ` - ${formatDate(r.endDate)}`} &middot; {Number(r.daysRequested)}d
                     </div>
                   </div>
-                  {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                  <span className="upcoming-actions">
+                    {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                    <Link to={`/request/${r.id}`} className="text-link">
+                      Edit
+                    </Link>
+                  </span>
                 </li>
               ))}
             </ul>

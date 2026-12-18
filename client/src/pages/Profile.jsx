@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
 import { RequestTable } from '../components/RequestTable.jsx';
@@ -88,7 +89,14 @@ export function Profile() {
         </div>
       ) : (
         <div className="panel">
-          <RequestTable requests={requests} />
+          <RequestTable
+            requests={requests}
+            actions={(r) => (
+              <Link to={`/request/${r.id}`} className="text-link">
+                Edit
+              </Link>
+            )}
+          />
         </div>
       )}
     </div>

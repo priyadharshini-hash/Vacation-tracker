@@ -123,6 +123,10 @@ the app sends direct messages from "Numrah Leaves":
 
 People are matched to Slack by email. A Slack problem never blocks a request; it is only logged.
 
+**Changing a request.** People can change their own requests (from **Profile** or the dashboard's upcoming
+leaves), whatever their status. A changed request goes back to *pending* and its approvers are asked again in
+Slack; if it had been approved, its days return to the balance until it is approved again.
+
 **Approve / Reject in Slack.** Approvers' messages carry **Approve** and **Reject** buttons. To turn them on:
 
 1. In the Slack app, open **Interactivity & Shortcuts**, switch it on and set the Request URL to
