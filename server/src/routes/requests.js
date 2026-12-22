@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { approverCondition } from '../lib/approvals.js';
 import { notifyRequestCreated, notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
 import { decideRequest } from '../lib/decide.js';
+import { ensureBalances } from '../lib/balances.js';
 
 const router = Router();
 
@@ -45,6 +46,7 @@ router.post('/', requireAuth, async (req, res) => {
 
   // Unlimited leave types (e.g. Sick Leave) have no balance to check.
   if (!typeResult.rows[0].is_unlimited) {
+    await ensureBalances(req.user.id, year);
     const balanceResult = await pool.query(
       `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
        FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
@@ -114,6 +116,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
 
     if (!typeResult.rows[0].is_unlimited) {
+      await ensureBalances(req.user.id, year, client);
       const balanceResult = await client.query(
         `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
          FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,

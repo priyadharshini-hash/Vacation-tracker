@@ -40,7 +40,8 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   }
 });
 
-// Edit a leave type. `applyToExisting` also rewrites everyone's current-year allowance to the new default.
+// Edit a leave type. `applyToExisting` also rewrites everyone's allowance to the new default, for this year and
+// for next year where those balances already exist.
 router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const { name, defaultDaysPerYear, isDefault, isUnlimited, applyToExisting } = req.body;
   if (defaultDaysPerYear != null && !validDays(defaultDaysPerYear)) {
@@ -75,7 +76,7 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
     if (applyToExisting === true && !updated.is_unlimited) {
       await client.query(
         `UPDATE leave_balances SET allotted_days = $1
-         WHERE leave_type_id = $2 AND year = EXTRACT(YEAR FROM CURRENT_DATE)::int`,
+         WHERE leave_type_id = $2 AND year >= EXTRACT(YEAR FROM CURRENT_DATE)::int`,
         [updated.default_days_per_year, updated.id]
       );
     }

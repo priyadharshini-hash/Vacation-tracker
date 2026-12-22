@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
-import { createDefaultBalances } from '../lib/balances.js';
+import { createDefaultBalances, ensureBalances } from '../lib/balances.js';
 import { slackSyncConfigured, syncSlackMembers } from '../lib/slackSync.js';
 
 const router = Router();
@@ -124,6 +124,7 @@ router.get('/:id/balances', requireAuth, async (req, res) => {
   }
 
   const year = Number(req.query.year) || new Date().getFullYear();
+  await ensureBalances(targetId, year);
   const result = await pool.query(
     `SELECT lt.id AS "leaveTypeId", lt.name, lt.is_unlimited AS "isUnlimited",
             b.allotted_days AS "allottedDays", b.used_days AS "usedDays"

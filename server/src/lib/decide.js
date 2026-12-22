@@ -1,5 +1,6 @@
 import { pool } from '../db.js';
 import { approverCondition } from './approvals.js';
+import { ensureBalances } from './balances.js';
 
 /**
  * Approve or reject a pending leave request on behalf of `decider` ({ id, role }).
@@ -37,6 +38,7 @@ export async function decideRequest(requestId, decider, status) {
 
     if (status === 'approved') {
       const year = new Date(request.start_date).getFullYear();
+      await ensureBalances(request.user_id, year, client);
       const balanceResult = await client.query(
         `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
          FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3
