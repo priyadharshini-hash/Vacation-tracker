@@ -39,7 +39,7 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
   const [teamId, setTeamId] = useState(user?.teamId ? String(user.teamId) : '');
   const [department, setDepartment] = useState(user?.department ?? '');
   const [location, setLocation] = useState(user?.location ?? '');
-  const [allowances, setAllowances] = useState(null); // { [leaveTypeId]: { allotted: string, used: number, original: string } }
+  const [allowances, setAllowances] = useState(null); // { [leaveTypeId]: { allotted, used, original, originalUsed } }, all strings
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -59,7 +59,8 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
         const map = {};
         rows.forEach((b) => {
           const allotted = b.allottedDays == null ? '0' : String(Number(b.allottedDays));
-          map[b.leaveTypeId] = { allotted, original: allotted, used: Number(b.usedDays || 0) };
+          const used = String(Number(b.usedDays || 0));
+          map[b.leaveTypeId] = { allotted, original: allotted, used, originalUsed: used };
         });
         setAllowances(map);
       })
@@ -73,7 +74,11 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
     if (!name.trim()) return setError('Enter a name.');
     if (isNew && (!email.trim() || !password)) return setError('Email and password are required.');
     if (!isNew && allowances) {
-      const bad = leaveTypes.find((lt) => !lt.is_unlimited && allowances[lt.id] && (allowances[lt.id].allotted === '' || Number(allowances[lt.id].allotted) < 0));
+      const invalid = (days) => days === '' || !(Number(days) >= 0);
+      const bad = leaveTypes.find((lt) => {
+        const a = allowances[lt.id];
+        return a && (invalid(a.used) || (!lt.is_unlimited && invalid(a.allotted)));
+      });
       if (bad) return setError(`Enter a valid number of days for ${bad.name}.`);
     }
 
@@ -94,8 +99,11 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
         if (allowances) {
           for (const lt of leaveTypes) {
             const a = allowances[lt.id];
-            if (lt.is_unlimited || !a || a.allotted === a.original) continue;
-            await api.setBalance(token, user.id, { leaveTypeId: lt.id, year, allottedDays: Number(a.allotted) });
+            if (!a || (a.allotted === a.original && a.used === a.originalUsed)) continue;
+            const body = { leaveTypeId: lt.id, year, allottedDays: Number(a.allotted) };
+            // Sent only when edited, so an approval made meanwhile isn't overwritten.
+            if (a.used !== a.originalUsed) body.usedDays = Number(a.used);
+            await api.setBalance(token, user.id, body);
           }
         }
       }
@@ -198,7 +206,7 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
             {!allowances && !error && <p className="muted-small">Loading...</p>}
             {allowances &&
               leaveTypes.map((lt) => {
-                const a = allowances[lt.id] || { allotted: '0', original: '0', used: 0 };
+                const a = allowances[lt.id] || { allotted: '0', original: '0', used: '0', originalUsed: '0' };
                 return (
                   <div className="allowance-row" key={lt.id}>
                     <span className="allowance-name">{lt.name}</span>
@@ -217,7 +225,17 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
                         days
                       </span>
                     )}
-                    <span className="allowance-used">{a.used} used</span>
+                    <span className="allowance-input">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        aria-label={`${lt.name} days used`}
+                        value={a.used}
+                        onChange={(e) => setAllowances({ ...allowances, [lt.id]: { ...a, used: e.target.value } })}
+                      />
+                      used
+                    </span>
                   </div>
                 );
               })}

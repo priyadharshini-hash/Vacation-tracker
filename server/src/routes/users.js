@@ -136,20 +136,26 @@ router.get('/:id/balances', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
+// Set a person's yearly allowance and, optionally, the days they have used (e.g. leave taken before this tracker).
 router.put('/:id/balances', requireAuth, requireRole('admin'), async (req, res) => {
   const targetId = Number(req.params.id);
-  const { leaveTypeId, year, allottedDays } = req.body;
+  const { leaveTypeId, year, allottedDays, usedDays } = req.body;
   if (!leaveTypeId || !year || allottedDays == null) {
     return res.status(400).json({ error: 'leaveTypeId, year, and allottedDays are required' });
   }
 
+  const valid = (days) => Number.isFinite(Number(days)) && Number(days) >= 0 && Number(days) <= 999;
+  if (!valid(allottedDays) || (usedDays != null && !valid(usedDays))) {
+    return res.status(400).json({ error: 'allottedDays and usedDays must be numbers between 0 and 999' });
+  }
+
   const result = await pool.query(
     `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days)
-     VALUES ($1, $2, $3, $4, 0)
+     VALUES ($1, $2, $3, $4, COALESCE($5::numeric, 0))
      ON CONFLICT (user_id, leave_type_id, year)
-     DO UPDATE SET allotted_days = $4
+     DO UPDATE SET allotted_days = $4, used_days = COALESCE($5::numeric, leave_balances.used_days)
      RETURNING *`,
-    [targetId, leaveTypeId, year, allottedDays]
+    [targetId, leaveTypeId, year, allottedDays, usedDays ?? null]
   );
   res.json(result.rows[0]);
 });

@@ -249,12 +249,17 @@ export function Dashboard() {
     const today = todayIso();
     const forType = requests.filter((r) => r.leaveTypeId === Number(selectedTypeId));
     const sum = (list) => list.reduce((total, r) => total + Number(r.daysRequested), 0);
+    // The balance also counts leave taken before this tracker was used, which has no request here.
+    const thisYear = today.slice(0, 4);
+    const notYetTaken = sum(
+      forType.filter((r) => r.status === 'approved' && r.endDate >= today && r.startDate.slice(0, 4) === thisYear)
+    );
     return {
-      taken: sum(forType.filter((r) => r.status === 'approved' && r.endDate < today)),
+      taken: Math.max(Number(selectedBalance?.usedDays || 0) - notYetTaken, 0),
       scheduled: sum(forType.filter((r) => r.status === 'approved' && r.startDate >= today)),
       requested: sum(forType.filter((r) => r.status === 'pending')),
     };
-  }, [requests, selectedTypeId]);
+  }, [requests, selectedTypeId, selectedBalance]);
 
   // Approved future leaves plus any pending requests that haven't ended yet.
   const upcomingLeaves = useMemo(() => {
