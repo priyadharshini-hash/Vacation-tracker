@@ -60,7 +60,7 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
         rows.forEach((b) => {
           const allotted = b.allottedDays == null ? '0' : String(Number(b.allottedDays));
           const used = String(Number(b.usedDays || 0));
-          map[b.leaveTypeId] = { allotted, original: allotted, used, originalUsed: used };
+          map[b.leaveTypeId] = { allotted, original: allotted, used, originalUsed: used, carriedOver: Number(b.carriedOverDays || 0) };
         });
         setAllowances(map);
       })
@@ -209,7 +209,12 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
                 const a = allowances[lt.id] || { allotted: '0', original: '0', used: '0', originalUsed: '0' };
                 return (
                   <div className="allowance-row" key={lt.id}>
-                    <span className="allowance-name">{lt.name}</span>
+                    <span className="allowance-name">
+                      {lt.name}
+                      {a.carriedOver < 0 && !lt.is_unlimited && (
+                        <small className="field-hint"> ({-a.carriedOver}d over in {year - 1}, taken off)</small>
+                      )}
+                    </span>
                     {lt.is_unlimited ? (
                       <span className="balance-unlimited">Unlimited</span>
                     ) : (

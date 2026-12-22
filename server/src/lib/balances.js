@@ -14,10 +14,36 @@ export async function createDefaultBalances(userId, year = new Date().getFullYea
 }
 
 /**
+ * Take days someone overdrew last year off this year's balance. Unused days are not carried over.
+ * Worked out afresh each time, so a later correction to last year is picked up.
+ */
+async function carryOverdrawnDays(userId, year, db) {
+  await db.query(
+    `WITH carry AS (
+       SELECT b.id, CASE WHEN lt.is_unlimited THEN 0
+                         ELSE LEAST(COALESCE(p.allotted_days + p.carried_over_days - p.used_days, 0), 0) END AS days
+       FROM leave_balances b
+       JOIN leave_types lt ON lt.id = b.leave_type_id
+       LEFT JOIN leave_balances p
+         ON p.user_id = b.user_id AND p.leave_type_id = b.leave_type_id AND p.year = b.year - 1
+       WHERE b.user_id = $1 AND b.year = $2
+     )
+     UPDATE leave_balances b SET carried_over_days = carry.days
+     FROM carry WHERE carry.id = b.id AND b.carried_over_days <> carry.days`,
+    [userId, year]
+  );
+}
+
+/**
  * Called wherever a balance is read. Nothing runs at new year to hand out allowances, so a year's rows are created
  * the first time they are needed. Only this year and next: other years are not opened up by asking about them.
  */
 export async function ensureBalances(userId, year, db = pool) {
   const current = new Date().getFullYear();
-  if (year === current || year === current + 1) await createDefaultBalances(userId, year, db);
+  if (year !== current && year !== current + 1) return;
+  // In order, because next year depends on how this year stands.
+  for (let y = current; y <= year; y++) {
+    await createDefaultBalances(userId, y, db);
+    await carryOverdrawnDays(userId, y, db);
+  }
 }

@@ -127,7 +127,8 @@ router.get('/:id/balances', requireAuth, async (req, res) => {
   await ensureBalances(targetId, year);
   const result = await pool.query(
     `SELECT lt.id AS "leaveTypeId", lt.name, lt.is_unlimited AS "isUnlimited",
-            b.allotted_days AS "allottedDays", b.used_days AS "usedDays"
+            b.allotted_days AS "allottedDays", b.used_days AS "usedDays",
+            b.carried_over_days AS "carriedOverDays"
      FROM leave_types lt
      LEFT JOIN leave_balances b ON b.leave_type_id = lt.id AND b.user_id = $1 AND b.year = $2
      ORDER BY lt.name`,

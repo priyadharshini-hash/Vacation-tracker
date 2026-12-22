@@ -283,7 +283,10 @@ export function Dashboard() {
   if (loading) return <p className="page-loading">Loading...</p>;
 
   const year = new Date().getFullYear();
-  const remaining = selectedBalance ? Number(selectedBalance.allottedDays) - Number(selectedBalance.usedDays) : 0;
+  const carriedOver = Number(selectedBalance?.carriedOverDays || 0); // negative when last year was overdrawn
+  const remaining = selectedBalance
+    ? Number(selectedBalance.allottedDays) + carriedOver - Number(selectedBalance.usedDays)
+    : 0;
 
   return (
     <div className="page">
@@ -315,6 +318,12 @@ export function Dashboard() {
           <div className="balance-bottom">
             <p className="balance-period">
               January 1, {year} - December 31, {year}
+              {carriedOver < 0 && !selectedType?.is_unlimited && (
+                <>
+                  <br />
+                  {-carriedOver}d over in {year - 1}, taken off this year
+                </>
+              )}
             </p>
             <div className="balance-stats-row">
               <div>

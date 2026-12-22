@@ -48,12 +48,12 @@ router.post('/', requireAuth, async (req, res) => {
   if (!typeResult.rows[0].is_unlimited) {
     await ensureBalances(req.user.id, year);
     const balanceResult = await pool.query(
-      `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
+      `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
        FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
       [req.user.id, leaveTypeId, year]
     );
-    const balance = balanceResult.rows[0] || { allottedDays: 0, usedDays: 0 };
-    const remaining = Number(balance.allottedDays) - Number(balance.usedDays);
+    const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
+    const remaining = Number(balance.availableDays) - Number(balance.usedDays);
     if (daysRequested > remaining) {
       return res.status(400).json({
         error: `Insufficient balance: requested ${daysRequested} day(s), ${remaining} day(s) remaining`,
@@ -118,12 +118,12 @@ router.put('/:id', requireAuth, async (req, res) => {
     if (!typeResult.rows[0].is_unlimited) {
       await ensureBalances(req.user.id, year, client);
       const balanceResult = await client.query(
-        `SELECT allotted_days AS "allottedDays", used_days AS "usedDays"
+        `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
          FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
         [req.user.id, leaveTypeId, year]
       );
-      const balance = balanceResult.rows[0] || { allottedDays: 0, usedDays: 0 };
-      const remaining = Number(balance.allottedDays) - Number(balance.usedDays);
+      const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
+      const remaining = Number(balance.availableDays) - Number(balance.usedDays);
       if (daysRequested > remaining) {
         await client.query('ROLLBACK');
         return res.status(400).json({

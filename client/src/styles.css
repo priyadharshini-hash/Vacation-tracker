@@ -1347,7 +1347,7 @@ button:disabled {
 
 .allowance-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 5.5rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.75rem;
   font-size: 0.9rem;
