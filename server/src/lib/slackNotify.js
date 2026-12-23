@@ -13,7 +13,7 @@ function slackBase() {
   return (process.env.SLACK_BASE_URL || 'https://slack.com').replace(/\/$/, '');
 }
 
-async function slackApi(method, params) {
+export async function slackApi(method, params) {
   const res = await fetch(`${slackBase()}/api/${method}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${botToken()}`, 'Content-Type': 'application/json; charset=utf-8' },

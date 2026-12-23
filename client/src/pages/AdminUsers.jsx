@@ -60,7 +60,7 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
         rows.forEach((b) => {
           const allotted = b.allottedDays == null ? '0' : String(Number(b.allottedDays));
           const used = String(Number(b.usedDays || 0));
-          map[b.leaveTypeId] = { allotted, original: allotted, used, originalUsed: used, carriedOver: Number(b.carriedOverDays || 0) };
+          map[b.leaveTypeId] = { allotted, original: allotted, used, originalUsed: used, carriedOver: Number(b.carriedOverDays || 0), forgiven: Boolean(b.overdraftForgiven), originalForgiven: Boolean(b.overdraftForgiven) };
         });
         setAllowances(map);
       })
@@ -99,10 +99,11 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
         if (allowances) {
           for (const lt of leaveTypes) {
             const a = allowances[lt.id];
-            if (!a || (a.allotted === a.original && a.used === a.originalUsed)) continue;
+            if (!a || (a.allotted === a.original && a.used === a.originalUsed && a.forgiven === a.originalForgiven)) continue;
             const body = { leaveTypeId: lt.id, year, allottedDays: Number(a.allotted) };
             // Sent only when edited, so an approval made meanwhile isn't overwritten.
             if (a.used !== a.originalUsed) body.usedDays = Number(a.used);
+            if (a.forgiven !== a.originalForgiven) body.overdraftForgiven = a.forgiven;
             await api.setBalance(token, user.id, body);
           }
         }
@@ -207,6 +208,7 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
             {allowances &&
               leaveTypes.map((lt) => {
                 const a = allowances[lt.id] || { allotted: '0', original: '0', used: '0', originalUsed: '0' };
+                const over = Number(a.used) - Number(a.allotted) - (a.carriedOver || 0);
                 return (
                   <div className="allowance-row" key={lt.id}>
                     <span className="allowance-name">
@@ -241,6 +243,16 @@ function UserDialog({ user, users, teams, leaveTypes, departments, locations, ye
                       />
                       used
                     </span>
+                    {over > 0 && !lt.is_unlimited && (
+                      <label className="allowance-forgive">
+                        <input
+                          type="checkbox"
+                          checked={a.forgiven}
+                          onChange={(e) => setAllowances({ ...allowances, [lt.id]: { ...a, forgiven: e.target.checked } })}
+                        />
+                        {over}d over. Don't take {over === 1 ? 'it' : 'them'} off {year + 1}.
+                      </label>
+                    )}
                   </div>
                 );
               })}

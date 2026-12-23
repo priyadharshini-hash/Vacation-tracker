@@ -127,6 +127,14 @@ People are matched to Slack by email. A Slack problem never blocks a request; it
 leaves), whatever their status. A changed request goes back to *pending* and its approvers are asked again in
 Slack; if it had been approved, its days return to the balance until it is approved again.
 
+**Request leave in Slack.** `/timeoff`, or the **Request leave** shortcut, opens a form with the person's days left. It
+uses the same bot token, signing secret and rules as the rest. In the Slack app (after the Approve / Reject setup below):
+
+1. **Slash Commands** > **Create New Command**: `/timeoff`, Request URL `https://<your-site>/api/slack/commands`.
+   (`/leave` can't be used: Slack has its own.)
+2. **Interactivity & Shortcuts** > **Create New Shortcut** > **Global**: name "Request leave", callback ID `request_leave`.
+3. **Reinstall** the app, because this adds the `commands` scope.
+
 **Approve / Reject in Slack.** Approvers' messages carry **Approve** and **Reject** buttons. To turn them on:
 
 1. In the Slack app, open **Interactivity & Shortcuts**, switch it on and set the Request URL to

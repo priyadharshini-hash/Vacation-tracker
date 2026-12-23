@@ -128,7 +128,8 @@ router.get('/:id/balances', requireAuth, async (req, res) => {
   const result = await pool.query(
     `SELECT lt.id AS "leaveTypeId", lt.name, lt.is_unlimited AS "isUnlimited",
             b.allotted_days AS "allottedDays", b.used_days AS "usedDays",
-            b.carried_over_days AS "carriedOverDays"
+            b.carried_over_days AS "carriedOverDays",
+            b.overdraft_forgiven AS "overdraftForgiven"
      FROM leave_types lt
      LEFT JOIN leave_balances b ON b.leave_type_id = lt.id AND b.user_id = $1 AND b.year = $2
      ORDER BY lt.name`,
@@ -137,10 +138,11 @@ router.get('/:id/balances', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
-// Set a person's yearly allowance and, optionally, the days they have used (e.g. leave taken before this tracker).
+// Set a person's yearly allowance and, optionally, the days they have used (e.g. leave taken before this tracker)
+// and whether overdrawn days are forgiven instead of coming off next year.
 router.put('/:id/balances', requireAuth, requireRole('admin'), async (req, res) => {
   const targetId = Number(req.params.id);
-  const { leaveTypeId, year, allottedDays, usedDays } = req.body;
+  const { leaveTypeId, year, allottedDays, usedDays, overdraftForgiven } = req.body;
   if (!leaveTypeId || !year || allottedDays == null) {
     return res.status(400).json({ error: 'leaveTypeId, year, and allottedDays are required' });
   }
@@ -151,12 +153,13 @@ router.put('/:id/balances', requireAuth, requireRole('admin'), async (req, res) 
   }
 
   const result = await pool.query(
-    `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days)
-     VALUES ($1, $2, $3, $4, COALESCE($5::numeric, 0))
+    `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days, overdraft_forgiven)
+     VALUES ($1, $2, $3, $4, COALESCE($5::numeric, 0), COALESCE($6::boolean, false))
      ON CONFLICT (user_id, leave_type_id, year)
-     DO UPDATE SET allotted_days = $4, used_days = COALESCE($5::numeric, leave_balances.used_days)
+     DO UPDATE SET allotted_days = $4, used_days = COALESCE($5::numeric, leave_balances.used_days),
+                   overdraft_forgiven = COALESCE($6::boolean, leave_balances.overdraft_forgiven)
      RETURNING *`,
-    [targetId, leaveTypeId, year, allottedDays, usedDays ?? null]
+    [targetId, leaveTypeId, year, allottedDays, usedDays ?? null, typeof overdraftForgiven === 'boolean' ? overdraftForgiven : null]
   );
   res.json(result.rows[0]);
 });

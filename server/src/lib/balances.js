@@ -15,12 +15,13 @@ export async function createDefaultBalances(userId, year = new Date().getFullYea
 
 /**
  * Take days someone overdrew last year off this year's balance. Unused days are not carried over.
+ * An admin can forgive a year's overdrawn days, and then nothing is taken off.
  * Worked out afresh each time, so a later correction to last year is picked up.
  */
 async function carryOverdrawnDays(userId, year, db) {
   await db.query(
     `WITH carry AS (
-       SELECT b.id, CASE WHEN lt.is_unlimited THEN 0
+       SELECT b.id, CASE WHEN lt.is_unlimited OR p.overdraft_forgiven THEN 0
                          ELSE LEAST(COALESCE(p.allotted_days + p.carried_over_days - p.used_days, 0), 0) END AS days
        FROM leave_balances b
        JOIN leave_types lt ON lt.id = b.leave_type_id

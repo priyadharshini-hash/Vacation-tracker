@@ -1365,6 +1365,20 @@ button:disabled {
   color: var(--ink);
 }
 
+.allowance-forgive {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.allowance-forgive input {
+  width: auto;
+  margin: 0;
+}
+
 .allowance-used {
   color: var(--muted);
   font-size: 0.8rem;

@@ -1,7 +1,7 @@
 const INTEGRATIONS = [
   { name: 'API', description: 'Read leave data from your own tools using API keys.' },
   { name: 'Webhooks', description: 'Get a signed HTTP call whenever a leave request changes.' },
-  { name: 'Slack', description: 'Request and approve leave from Slack.' },
+  { name: 'Slack', description: 'Type /timeoff in Slack to request leave. Approvers get Approve and Reject buttons.', live: true },
   { name: 'Microsoft Teams', description: 'Request and approve leave from Teams.' },
   { name: 'Zapier', description: 'Connect leave events to thousands of apps.' },
   { name: 'BambooHR', description: 'Sync employees and leave with BambooHR.' },
@@ -18,7 +18,7 @@ export function Integrations() {
           <div key={item.name} className="panel integration-card">
             <h3>{item.name}</h3>
             <p>{item.description}</p>
-            <span className="soon-badge">Coming soon</span>
+            {!item.live && <span className="soon-badge">Coming soon</span>}
           </div>
         ))}
       </div>

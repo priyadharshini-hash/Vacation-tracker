@@ -2,16 +2,12 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { approverCondition } from '../lib/approvals.js';
-import { notifyRequestCreated, notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
+import { notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
+import { createRequest, daysBetweenInclusive } from '../lib/createRequest.js';
 import { decideRequest } from '../lib/decide.js';
 import { ensureBalances } from '../lib/balances.js';
 
 const router = Router();
-
-function daysBetweenInclusive(start, end) {
-  const ms = new Date(end) - new Date(start);
-  return Math.round(ms / (1000 * 60 * 60 * 24)) + 1;
-}
 
 router.get('/mine', requireAuth, async (req, res) => {
   const result = await pool.query(
@@ -29,47 +25,9 @@ router.get('/mine', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, async (req, res) => {
   const { leaveTypeId, startDate, endDate, reason } = req.body;
-  if (!leaveTypeId || !startDate || !endDate) {
-    return res.status(400).json({ error: 'leaveTypeId, startDate, and endDate are required' });
-  }
-  if (new Date(endDate) < new Date(startDate)) {
-    return res.status(400).json({ error: 'endDate must be on or after startDate' });
-  }
-
-  const daysRequested = daysBetweenInclusive(startDate, endDate);
-  const year = new Date(startDate).getFullYear();
-
-  const typeResult = await pool.query('SELECT is_unlimited FROM leave_types WHERE id = $1', [leaveTypeId]);
-  if (typeResult.rows.length === 0) {
-    return res.status(400).json({ error: 'Unknown leave type' });
-  }
-
-  // Unlimited leave types (e.g. Sick Leave) have no balance to check.
-  if (!typeResult.rows[0].is_unlimited) {
-    await ensureBalances(req.user.id, year);
-    const balanceResult = await pool.query(
-      `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
-       FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
-      [req.user.id, leaveTypeId, year]
-    );
-    const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
-    const remaining = Number(balance.availableDays) - Number(balance.usedDays);
-    if (daysRequested > remaining) {
-      return res.status(400).json({
-        error: `Insufficient balance: requested ${daysRequested} day(s), ${remaining} day(s) remaining`,
-      });
-    }
-  }
-
-  const result = await pool.query(
-    `INSERT INTO leave_requests (user_id, leave_type_id, start_date, end_date, days_requested, reason)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id, leave_type_id AS "leaveTypeId", start_date AS "startDate", end_date AS "endDate",
-               days_requested AS "daysRequested", status, reason, created_at AS "createdAt"`,
-    [req.user.id, leaveTypeId, startDate, endDate, daysRequested, reason || null]
-  );
-  res.status(201).json(result.rows[0]);
-  notifyRequestCreated(result.rows[0].id);
+  const result = await createRequest(req.user.id, { leaveTypeId, startDate, endDate, reason });
+  if (!result.ok) return res.status(result.code).json({ error: result.error });
+  res.status(201).json(result.row);
 });
 
 // An employee changes their own request (any status). It goes back to 'pending' so it is approved again; if it had
