@@ -129,39 +129,37 @@ function run(label, fn) {
   fn().catch((err) => console.error(`Slack notification (${label}) failed:`, err.message));
 }
 
-/** Ask the request's approvers to decide it (with buttons), and confirm to the employee who it went to. */
-async function sendForApproval(r, previousStatus) {
+/** Where the balance stands after an approval, when it is overdrawn. */
+async function standingLine(r, whose) {
+  const over = await overBalance({
+    userId: r.user_id, leaveTypeId: r.leave_type_id, startDate: r.start_date, days: r.days_requested, requestId: r.id, countPending: false,
+  });
+  if (!over) return '';
+  return `\n:warning: ${whose} ${clean(over.leaveType)} balance for ${over.year} is now ${over.overBy} ${over.overBy === 1 ? 'day' : 'days'} over.`;
+}
+
+const section = (text) => ({ type: 'section', text: { type: 'mrkdwn', text } });
+
+/** Replace every approver's message about this request, buttons included, with `text`. */
+async function closeApproverMessages(r, text, { forget = false } = {}) {
+  const sent = await pool.query(
+    forget
+      ? 'DELETE FROM slack_request_messages WHERE request_id = $1 RETURNING channel, ts'
+      : 'SELECT channel, ts FROM slack_request_messages WHERE request_id = $1',
+    [r.id]
+  );
+  for (const m of sent.rows) {
+    await slackApi('chat.update', { channel: m.channel, ts: m.ts, text, blocks: [section(text)] }).catch((err) =>
+      console.error('Slack message update failed:', err.message)
+    );
+  }
+}
+
+/** Send a message to everyone who may decide the request, remembering it so it can be updated. Returns their names. */
+async function askApprovers(r, text, buttons) {
   const approvers = await approversFor(r);
-  const reason = r.reason ? `\n>${clean(r.reason)}` : '';
-  const was = previousStatus === 'approved' ? ' (it was approved before, so it needs approving again)' : '';
-  const warning = await warningLine(r, r.user_name);
-  const text = previousStatus
-    ? `:pencil2: *${clean(r.user_name)}* changed their request${was}. It is now *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`
-    : `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`;
-  const blocks = [
-    { type: 'section', text: { type: 'mrkdwn', text } },
-    {
-      type: 'actions',
-      block_id: `leave_request_${r.id}`,
-      elements: [
-        { type: 'button', action_id: 'leave_approve', value: String(r.id), style: 'primary', text: { type: 'plain_text', text: 'Approve' } },
-        {
-          type: 'button',
-          action_id: 'leave_reject',
-          value: String(r.id),
-          style: 'danger',
-          text: { type: 'plain_text', text: 'Reject' },
-          confirm: {
-            title: { type: 'plain_text', text: 'Reject this request?' },
-            text: { type: 'mrkdwn', text: `${clean(r.user_name)} will be told it was rejected.` },
-            confirm: { type: 'plain_text', text: 'Reject' },
-            deny: { type: 'plain_text', text: 'Cancel' },
-          },
-        },
-        { type: 'button', action_id: 'leave_open', url: `${appUrl()}/team`, text: { type: 'plain_text', text: 'Open in Numrah Leaves' } },
-      ],
-    },
-  ];
+  const open = { type: 'button', action_id: 'leave_open', url: `${appUrl()}/team`, text: { type: 'plain_text', text: 'Open in Numrah Leaves' } };
+  const blocks = [section(text), { type: 'actions', block_id: `leave_request_${r.id}`, elements: [...buttons, open] }];
   for (const a of approvers) {
     try {
       const sent = await dm(a.email, text, blocks);
@@ -175,10 +173,50 @@ async function sendForApproval(r, previousStatus) {
       console.error('Slack notification to approver failed:', err.message);
     }
   }
-  const who = approvers.length ? approvers.map((a) => a.name).join(', ') : 'an admin';
+  return approvers.length ? approvers.map((a) => a.name).join(', ') : 'an admin';
+}
+
+function button(r, action_id, label, style, confirm) {
+  const b = { type: 'button', action_id, value: String(r.id), style, text: { type: 'plain_text', text: label } };
+  if (confirm) {
+    b.confirm = {
+      title: { type: 'plain_text', text: confirm.title },
+      text: { type: 'mrkdwn', text: confirm.text },
+      confirm: { type: 'plain_text', text: label },
+      deny: { type: 'plain_text', text: 'Go back' },
+    };
+  }
+  return b;
+}
+
+const manageLink = (r) => `<${appUrl()}/request/${r.id}|Change or cancel it>`;
+
+async function nameOf(userId) {
+  return clean((await pool.query('SELECT name FROM users WHERE id = $1', [userId])).rows[0]?.name || 'An admin');
+}
+
+/** Ask the request's approvers to decide it (with buttons), and confirm to the employee who it went to. */
+async function sendForApproval(r, previousStatus, changedBy) {
+  const reason = r.reason ? `\n>${clean(r.reason)}` : '';
+  const was = r.approved_before
+    ? ` (it was approved before for ${dates(r.approved_before)}, so it needs approving again; if you reject the change, that leave stands)`
+    : '';
+  const warning = await warningLine(r, r.user_name);
+  const whose = changedBy ? `*${changedBy}* changed *${clean(r.user_name)}*’s request` : `*${clean(r.user_name)}* changed their request`;
+  const text = previousStatus
+    ? `:pencil2: ${whose}${was}. It is now *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`
+    : `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`;
+  const who = await askApprovers(r, text, [
+    button(r, 'leave_approve', 'Approve', 'primary'),
+    button(r, 'leave_reject', 'Reject', 'danger', {
+      title: 'Reject this request?',
+      text: `${clean(r.user_name)} will be told it was rejected.`,
+    }),
+  ]);
+  const lead = changedBy ? `:pencil2: *${changedBy}* changed your request. Your changed` : `:outbox_tray: Your${previousStatus ? ' changed' : ''}`;
   await dm(
     r.user_email,
-    `:outbox_tray: Your ${previousStatus ? 'changed ' : ''}*${clean(r.leave_type)}* request for ${dates(r)} was sent to ${clean(who)} for approval.${await warningLine(r)}`
+    `${lead} *${clean(r.leave_type)}* request for ${dates(r)} was sent to ${clean(who)} for approval.${await warningLine(r)}\n${manageLink(r)}`
   );
 }
 
@@ -190,55 +228,91 @@ export function notifyRequestCreated(requestId) {
   });
 }
 
-/** An employee changed a request: retire the old approver messages, then ask for approval again. */
-export function notifyRequestEdited(requestId, previousStatus) {
+/** A request was changed: retire the old approver messages, then ask again, unless an admin's change applied at once. */
+export function notifyRequestEdited(requestId, previousStatus, editorId) {
   run('changed request', async () => {
     const r = await loadRequest(requestId);
     if (!r) return;
-    const old = await pool.query('DELETE FROM slack_request_messages WHERE request_id = $1 RETURNING channel, ts', [r.id]);
-    const note = `:pencil2: ${clean(r.user_name)} changed this request. See the updated request in the next message.`;
-    for (const m of old.rows) {
-      await slackApi('chat.update', {
-        channel: m.channel,
-        ts: m.ts,
-        text: note,
-        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: note } }],
-      }).catch((err) => console.error('Slack message update failed:', err.message));
+    const byOther = editorId && editorId !== r.user_id ? await nameOf(editorId) : null;
+    if (r.status === 'approved') {
+      const now = `*${clean(r.leave_type)}*: ${dates(r)}`;
+      await closeApproverMessages(
+        r,
+        `:pencil2: *${await nameOf(editorId)}* changed *${clean(r.user_name)}*’s approved leave. It is now ${now}${await standingLine(r, 'Their')}`
+      );
+      if (byOther) {
+        await dm(r.user_email, `:pencil2: *${byOther}* changed your approved leave. It is now ${now}.${await standingLine(r, 'Your')}\n${manageLink(r)}`);
+      }
+      return;
     }
-    await sendForApproval(r, previousStatus);
+    await closeApproverMessages(
+      r,
+      `:pencil2: ${byOther || clean(r.user_name)} changed this request. See the updated request in the next message.`,
+      { forget: true }
+    );
+    await sendForApproval(r, previousStatus, byOther);
   });
 }
 
+/**
+ * Something about cancelling. `outcome`: 'asked' (approvers decide, with buttons), 'cancelled', 'refused' (the leave
+ * stands), or 'withdrawn' (the employee took back a change, so the approved leave stands).
+ */
+export function notifyCancel(requestId, outcome, actorId) {
+  run('cancellation', async () => {
+    const r = await loadRequest(requestId);
+    if (!r) return;
+    const leave = `*${clean(r.leave_type)}*: ${dates(r)}`;
+    const person = `*${clean(r.user_name)}*`;
+    if (outcome === 'asked') {
+      await closeApproverMessages(r, `:grey_question: ${person} asked to cancel this leave. See the next message.\n${leave}`, { forget: true });
+      const who = await askApprovers(r, `:grey_question: ${person} asks to *cancel* their approved leave. ${leave}`, [
+        button(r, 'leave_cancel_accept', 'Cancel the leave', 'danger', {
+          title: 'Cancel this leave?',
+          text: `The days go back to ${clean(r.user_name)}’s balance.`,
+        }),
+        button(r, 'leave_cancel_refuse', 'Keep the leave', undefined),
+      ]);
+      await dm(r.user_email, `:outbox_tray: Your request to cancel ${leave} was sent to ${clean(who)}. The leave stands until they agree.`);
+      return;
+    }
+    const actor = await nameOf(actorId);
+    const own = actorId === r.user_id;
+    if (outcome === 'withdrawn') {
+      await closeApproverMessages(r, `:leftwards_arrow_with_hook: ${person} withdrew their change. The approved leave stands. ${leave}`);
+    } else if (outcome === 'refused') {
+      await closeApproverMessages(r, `:x: *Not cancelled*: ${actor} kept ${person}’s leave. ${leave}`);
+      await dm(r.user_email, `:x: Your request to cancel was *refused* by ${actor}. The leave stands. ${leave}`);
+    } else {
+      await closeApproverMessages(r, `:no_entry_sign: *Cancelled* by ${actor}. ${person}, ${leave}`);
+      if (!own) await dm(r.user_email, `:no_entry_sign: Your leave was *cancelled* by ${actor}. ${leave}\n<${appUrl()}/|Open Numrah Leaves>`);
+    }
+  });
+}
 
-/** A decision: tell the employee, and replace the buttons in every approver's message with the outcome. */
-export function notifyRequestDecided(requestId) {
+/**
+ * A decision: tell the employee, and replace the buttons in every approver's message with the outcome.
+ * `changeRefusedBy` is who refused a change to approved leave; the leave is then back as it was approved.
+ */
+export function notifyRequestDecided(requestId, changeRefusedBy) {
   run('decision', async () => {
     const r = await loadRequest(requestId);
     if (!r) return;
+    if (changeRefusedBy) {
+      const by = await nameOf(changeRefusedBy);
+      const stands = `The approved leave stands: *${clean(r.leave_type)}*, ${dates(r)}`;
+      await closeApproverMessages(r, `*${clean(r.user_name)}* asked to change their leave.\n:x: *Change rejected* by ${by}. ${stands}`);
+      await dm(r.user_email, `:x: Your change was *rejected* by ${by}. ${stands}\n${manageLink(r)}`);
+      return;
+    }
     const by = r.decider_name ? ` by ${clean(r.decider_name)}` : '';
     // The balance may have changed since the approver was asked, so an approval says where it stands now.
-    const over =
-      r.status === 'approved' &&
-      (await overBalance({
-        userId: r.user_id, leaveTypeId: r.leave_type_id, startDate: r.start_date, days: r.days_requested, requestId: r.id, countPending: false,
-      }));
-    const standing = (whose) =>
-      over ? `\n:warning: ${whose} ${clean(over.leaveType)} balance for ${over.year} is now ${over.overBy} ${over.overBy === 1 ? 'day' : 'days'} over.` : '';
-    const outcome = r.status === 'approved' ? `:white_check_mark: *Approved*${by}${standing('Their')}` : `:x: *Rejected*${by}`;
-    const summary = `*${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}`;
-    const sent = await pool.query('SELECT channel, ts FROM slack_request_messages WHERE request_id = $1', [r.id]);
-    for (const m of sent.rows) {
-      await slackApi('chat.update', {
-        channel: m.channel,
-        ts: m.ts,
-        text: `${summary}\n${outcome}`,
-        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${summary}\n${outcome}` } }],
-      }).catch((err) => console.error('Slack message update failed:', err.message));
-    }
-    const text =
-      r.status === 'approved'
-        ? `:white_check_mark: Your *${clean(r.leave_type)}* request for ${dates(r)} was *approved*${by}.${standing('Your')}`
-        : `:x: Your *${clean(r.leave_type)}* request for ${dates(r)} was *rejected*${by}.`;
-    await dm(r.user_email, `${text}\n<${appUrl()}/|Open Numrah Leaves>`);
+    const approved = r.status === 'approved';
+    const outcome = approved ? `:white_check_mark: *Approved*${by}${await standingLine(r, 'Their')}` : `:x: *Rejected*${by}`;
+    await closeApproverMessages(r, `*${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}\n${outcome}`);
+    const text = approved
+      ? `:white_check_mark: Your *${clean(r.leave_type)}* request for ${dates(r)} was *approved*${by}.${await standingLine(r, 'Your')}\n${manageLink(r)}`
+      : `:x: Your *${clean(r.leave_type)}* request for ${dates(r)} was *rejected*${by}.\n<${appUrl()}/|Open Numrah Leaves>`;
+    await dm(r.user_email, text);
   });
 }

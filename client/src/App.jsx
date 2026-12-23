@@ -9,6 +9,7 @@ import { Holidays } from './pages/Holidays.jsx';
 import { Profile } from './pages/Profile.jsx';
 import { RequestLeavePage } from './pages/RequestLeavePage.jsx';
 import { TeamRequests } from './pages/TeamRequests.jsx';
+import { AdminLeaves } from './pages/AdminLeaves.jsx';
 import { AdminUsers } from './pages/AdminUsers.jsx';
 import { AdminLeaveTypes } from './pages/AdminLeaveTypes.jsx';
 import { AdminTeams } from './pages/AdminTeams.jsx';
@@ -86,6 +87,14 @@ export function App() {
             element={
               <ProtectedRoute roles={['manager', 'admin']} allow={(u) => u.isApprover}>
                 <TeamRequests />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/leaves"
+            element={
+              <ProtectedRoute roles={['admin']}>
+                <AdminLeaves />
               </ProtectedRoute>
             }
           />

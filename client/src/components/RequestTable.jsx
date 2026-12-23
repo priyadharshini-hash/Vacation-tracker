@@ -34,6 +34,12 @@ export function RequestTable({ requests, showEmployee, actions }) {
               <td>{r.daysRequested}</td>
               <td>
                 <StatusBadge status={r.status} />
+                {r.cancelRequested && <span className="status-note">Asked to cancel</span>}
+                {r.approvedStart && (
+                  <span className="status-note">
+                    Change to approved leave: {r.approvedStart} to {r.approvedEnd}
+                  </span>
+                )}
               </td>
               <td>{r.reason || '-'}</td>
               {actions && <td>{actions(r)}</td>}

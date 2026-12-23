@@ -374,8 +374,9 @@ export function Dashboard() {
                   </div>
                   <span className="upcoming-actions">
                     {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                    {r.cancelRequested && <span className="status-badge status-pending">asked to cancel</span>}
                     <Link to={`/request/${r.id}`} className="text-link">
-                      Edit
+                      Edit or cancel
                     </Link>
                   </span>
                 </li>

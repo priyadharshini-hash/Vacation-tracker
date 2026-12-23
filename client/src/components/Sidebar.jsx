@@ -149,6 +149,7 @@ export function Sidebar() {
         )}
         {user.role === 'admin' && (
           <>
+            <NavItem to="/admin/leaves" icon={icons.calendar} label="All Leaves" />
             <NavItem to="/admin/users" icon={icons.users} label="Users" />
             <NavItem to="/admin/teams" icon={icons.team} label="Teams" />
             <NavItem to="/admin/leave-types" icon={icons.leaveTypes} label="Leave Types" />

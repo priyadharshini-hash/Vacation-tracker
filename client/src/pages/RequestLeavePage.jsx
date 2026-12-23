@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
+import { CancelLeave } from '../components/CancelLeave.jsx';
 
 export function RequestLeavePage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const navigate = useNavigate();
+  const back = useLocation().state?.from || '/'; // the page that opened this one
   const { id: editId } = useParams();
   const [editing, setEditing] = useState(null); // the request being changed, when the address is /request/:id
   const [leaveTypes, setLeaveTypes] = useState([]);
@@ -18,14 +20,9 @@ export function RequestLeavePage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    Promise.all([api.getLeaveTypes(token), editId ? api.getMyRequests(token) : null])
-      .then(([types, mine]) => {
+    Promise.all([api.getLeaveTypes(token), editId ? api.getRequest(token, editId) : null])
+      .then(([types, existing]) => {
         setLeaveTypes(types);
-        const existing = mine?.find((r) => String(r.id) === String(editId));
-        if (editId && !existing) {
-          setError('That request was not found.');
-          return;
-        }
         if (existing) {
           setEditing(existing);
           setLeaveTypeId(existing.leaveTypeId);
@@ -73,7 +70,7 @@ export function RequestLeavePage() {
       const body = { leaveTypeId: Number(leaveTypeId), startDate, endDate, reason };
       if (editing) await api.updateRequest(token, editing.id, body);
       else await api.createRequest(token, body);
-      navigate('/');
+      navigate(back);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -81,14 +78,31 @@ export function RequestLeavePage() {
     }
   }
 
+  const others = editing && editing.userId !== user.id; // an admin changing someone else's leave
+  const appliesAtOnce = user.role === 'admin' && editing?.status === 'approved';
+  const cancelled = editing?.status === 'cancelled';
+
   return (
     <div className="page">
       <div className="panel">
-        <h2 className="panel-title">{editId ? 'Change Leave Request' : 'Request Leave'}</h2>
-        {editing && editing.status !== 'pending' && (
+        <h2 className="panel-title">{editId ? `Change ${others ? `${editing.userName}’s Leave` : 'Leave Request'}` : 'Request Leave'}</h2>
+        {cancelled && <p className="form-note">This leave was cancelled. Please make a new request instead.</p>}
+        {appliesAtOnce && (
           <p className="form-note">
-            This request is <strong>{editing.status}</strong>. Saving your changes sends it back to your approvers to
-            approve again{editing.status === 'approved' ? ', and its days are returned to your balance until then' : ''}.
+            This leave is <strong>approved</strong>. As an admin, your changes apply at once and it stays approved.
+            {others && ` ${editing.userName} will be told in Slack.`}
+          </p>
+        )}
+        {editing?.approvedStart && (
+          <p className="form-note">
+            This is a change to leave approved for {editing.approvedStart} to {editing.approvedEnd}. If the change is
+            rejected or withdrawn, that leave stands.
+          </p>
+        )}
+        {editing && !appliesAtOnce && !cancelled && editing.status !== 'pending' && (
+          <p className="form-note">
+            This request is <strong>{editing.status}</strong>. Saving your changes sends it to the approvers to approve
+            again{editing.status === 'approved' ? '. If they reject the change, your leave stays as it is now' : ''}.
           </p>
         )}
         {error && <p className="form-error">{error}</p>}
@@ -117,22 +131,39 @@ export function RequestLeavePage() {
           </label>
           {warning && (
             <p className="form-warning" role="status">
-              <strong>You don&rsquo;t have enough days left.</strong> {warning} You can still send it, and your approver
-              will see this warning too.
+              <strong>{others ? 'Not enough days left.' : 'You don\u2019t have enough days left.'}</strong> {warning}{' '}
+              {appliesAtOnce ? 'You can still save it.' : 'You can still send it, and the approver will see this warning too.'}
             </p>
           )}
           <div className="row-actions">
-            <button type="button" className="secondary-outline" onClick={() => navigate('/')}>
-              Cancel
+            <button type="button" className="secondary-outline" onClick={() => navigate(back)}>
+              {editId ? 'Back' : 'Cancel'}
             </button>
             <button type="button" className="secondary" onClick={reset}>
               Reset
             </button>
-            <button type="submit" disabled={submitting || (editId && !editing)}>
+            <button type="submit" disabled={submitting || cancelled || (editId && !editing)}>
               {submitting ? 'Saving...' : editId ? (warning ? 'Save anyway' : 'Save changes') : warning ? 'Request anyway' : 'Request Leave'}
             </button>
           </div>
         </form>
+        {editing && (editing.status === 'pending' || editing.status === 'approved') && (
+          <div className="cancel-leave">
+            <div>
+              <strong>Don&rsquo;t need this leave?</strong>
+              <div className="muted-small">
+                {user.role === 'admin' || (editing.status === 'pending' && !editing.approvedStart)
+                  ? 'It is cancelled at once.'
+                  : editing.approvedStart
+                    ? 'Withdraw the change first. After that you can ask to cancel the approved leave.'
+                    : 'Your approver has to agree. The leave stands until they do.'}
+              </div>
+            </div>
+            <div className="row-actions">
+              <CancelLeave request={editing} onDone={() => navigate(back)} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

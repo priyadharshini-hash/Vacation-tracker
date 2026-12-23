@@ -46,6 +46,11 @@ export const api = {
   getBalanceWarning: (token, params) => request(`/requests/balance-warning?${new URLSearchParams(params)}`, { token }),
   createRequest: (token, body) => request('/requests', { method: 'POST', body, token }),
   updateRequest: (token, id, body) => request(`/requests/${id}`, { method: 'PUT', body, token }),
+  getRequest: (token, id) => request(`/requests/${id}`, { token }),
+  getAllRequests: (token) => request('/requests/all', { token }),
+  cancelRequest: (token, id) => request(`/requests/${id}/cancel`, { method: 'PUT', body: {}, token }),
+  decideCancellation: (token, id, accept) =>
+    request(`/requests/${id}/decide-cancellation`, { method: 'PUT', body: { accept }, token }),
   getTeamRequests: (token) => request('/requests/team', { token }),
   decideRequest: (token, id, status) => request(`/requests/${id}/decide`, { method: 'PUT', body: { status }, token }),
   // department / locations: a string or an array of strings (multi-select filters)

@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { approverCondition } from '../lib/approvals.js';
-import { notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
+import { notifyCancel, notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
 import { createRequest, daysBetweenInclusive } from '../lib/createRequest.js';
+import { cancelRequest, decideCancellation, editRequest } from '../lib/changeRequest.js';
 import { decideRequest } from '../lib/decide.js';
-import { overBalance, overBalanceText, yearNotOpen } from '../lib/balances.js';
+import { overBalance, overBalanceText } from '../lib/balances.js';
 
 const router = Router();
 
@@ -25,7 +26,8 @@ router.get('/mine', requireAuth, async (req, res) => {
   const result = await pool.query(
     `SELECT r.id, r.leave_type_id AS "leaveTypeId", lt.name AS "leaveTypeName",
             r.start_date AS "startDate", r.end_date AS "endDate", r.days_requested AS "daysRequested",
-            r.status, r.reason, r.created_at AS "createdAt"
+            r.status, r.reason, r.created_at AS "createdAt", r.cancel_requested_at IS NOT NULL AS "cancelRequested",
+            r.approved_before->>'start_date' AS "approvedStart", r.approved_before->>'end_date' AS "approvedEnd"
      FROM leave_requests r
      JOIN leave_types lt ON lt.id = r.leave_type_id
      WHERE r.user_id = $1
@@ -44,14 +46,20 @@ router.get('/balance-warning', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'leaveTypeId, startDate, and endDate are required' });
   }
   if (endDate < startDate) return res.json({ warning: null });
+  // An admin changing someone else's request is warned about that person's balance.
+  let owner = { id: req.user.id };
+  if (requestId && req.user.role === 'admin') {
+    const found = await pool.query('SELECT u.id, u.name FROM leave_requests r JOIN users u ON u.id = r.user_id WHERE r.id = $1', [requestId]);
+    owner = found.rows[0] || owner;
+  }
   const over = await overBalance({
-    userId: req.user.id,
+    userId: owner.id,
     leaveTypeId: Number(leaveTypeId),
     startDate,
     days: daysBetweenInclusive(startDate, endDate),
     requestId: requestId ? Number(requestId) : null,
   });
-  res.json({ warning: overBalanceText(over) });
+  res.json({ warning: overBalanceText(over, owner.id === req.user.id ? null : owner.name) });
 });
 
 router.post('/', requireAuth, async (req, res) => {
@@ -61,73 +69,65 @@ router.post('/', requireAuth, async (req, res) => {
   res.status(201).json(result.row);
 });
 
-// An employee changes their own request (any status). It goes back to 'pending' so it is approved again; if it had
-// been approved, its days are first given back to the balance.
-router.put('/:id', requireAuth, async (req, res) => {
+const view = (row) => ({
+  id: row.id,
+  leaveTypeId: row.leave_type_id,
+  startDate: row.start_date,
+  endDate: row.end_date,
+  daysRequested: row.days_requested,
+  status: row.status,
+  reason: row.reason,
+  createdAt: row.created_at,
+});
+
+// Owners change their own requests; admins change anyone's.
+router.put('/:id(\\d+)', requireAuth, async (req, res) => {
   const { leaveTypeId, startDate, endDate, reason } = req.body;
-  if (!leaveTypeId || !startDate || !endDate) {
-    return res.status(400).json({ error: 'leaveTypeId, startDate, and endDate are required' });
-  }
-  if (new Date(endDate) < new Date(startDate)) {
-    return res.status(400).json({ error: 'endDate must be on or after startDate' });
-  }
-  const daysRequested = daysBetweenInclusive(startDate, endDate);
+  const result = await editRequest(req.params.id, req.user, { leaveTypeId, startDate, endDate, reason });
+  if (!result.ok) return res.status(result.code).json({ error: result.error });
+  res.json(view(result.row));
+  notifyRequestEdited(result.row.id, result.previousStatus, req.user.id);
+});
 
-  const client = await pool.connect();
-  let previousStatus;
-  let row;
-  try {
-    await client.query('BEGIN');
-    const found = await client.query('SELECT * FROM leave_requests WHERE id = $1 AND user_id = $2 FOR UPDATE', [
-      req.params.id,
-      req.user.id,
-    ]);
-    const old = found.rows[0];
-    if (!old) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Request not found' });
-    }
-    previousStatus = old.status;
+router.put('/:id(\\d+)/cancel', requireAuth, async (req, res) => {
+  const result = await cancelRequest(req.params.id, req.user);
+  if (!result.ok) return res.status(result.code).json({ error: result.error });
+  res.json({ outcome: result.outcome });
+  notifyCancel(result.id, result.outcome, req.user.id);
+});
 
-    const typeResult = await client.query('SELECT 1 FROM leave_types WHERE id = $1', [leaveTypeId]);
-    if (typeResult.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Unknown leave type' });
-    }
+router.put('/:id(\\d+)/decide-cancellation', requireAuth, async (req, res) => {
+  const result = await decideCancellation(req.params.id, req.user, req.body.accept);
+  if (!result.ok) return res.status(result.code).json({ error: result.error });
+  res.json({ accepted: result.accepted });
+  notifyCancel(result.id, result.accepted ? 'cancelled' : 'refused', req.user.id);
+});
 
-    if (old.status === 'approved') {
-      await client.query(
-        `UPDATE leave_balances SET used_days = GREATEST(used_days - $1, 0)
-         WHERE user_id = $2 AND leave_type_id = $3 AND year = $4`,
-        [old.days_requested, old.user_id, old.leave_type_id, new Date(old.start_date).getFullYear()]
-      );
-    }
+const DETAILS = `r.id, r.user_id AS "userId", u.name AS "userName", t.name AS "teamName", r.leave_type_id AS "leaveTypeId",
+            lt.name AS "leaveTypeName", r.start_date AS "startDate", r.end_date AS "endDate",
+            r.days_requested AS "daysRequested", r.status, r.reason, r.created_at AS "createdAt",
+            r.cancel_requested_at IS NOT NULL AS "cancelRequested",
+            r.approved_before->>'start_date' AS "approvedStart", r.approved_before->>'end_date' AS "approvedEnd"
+     FROM leave_requests r
+     JOIN users u ON u.id = r.user_id
+     LEFT JOIN teams t ON t.id = u.team_id
+     JOIN leave_types lt ON lt.id = r.leave_type_id`;
 
-    const notOpen = await yearNotOpen(req.user.id, leaveTypeId, startDate, client);
-    if (notOpen) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: notOpen });
-    }
+// Everyone's leave, newest first, for admins to change or cancel.
+router.get('/all', requireAuth, requireRole('admin'), async (req, res) => {
+  const result = await pool.query(`SELECT ${DETAILS} ORDER BY r.start_date DESC, r.id DESC`);
+  res.json(result.rows);
+});
 
-    const updated = await client.query(
-      `UPDATE leave_requests
-       SET leave_type_id = $1, start_date = $2, end_date = $3, days_requested = $4, reason = $5,
-           status = 'pending', decided_by = NULL, decided_at = NULL
-       WHERE id = $6
-       RETURNING id, leave_type_id AS "leaveTypeId", start_date AS "startDate", end_date AS "endDate",
-                 days_requested AS "daysRequested", status, reason, created_at AS "createdAt"`,
-      [leaveTypeId, startDate, endDate, daysRequested, reason || null, req.params.id]
-    );
-    await client.query('COMMIT');
-    row = updated.rows[0];
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-  res.json(row);
-  notifyRequestEdited(row.id, previousStatus);
+// One request, for its owner or an admin.
+router.get('/:id(\\d+)', requireAuth, async (req, res) => {
+  const result = await pool.query(`SELECT ${DETAILS} WHERE r.id = $1 AND (r.user_id = $2 OR $3)`, [
+    req.params.id,
+    req.user.id,
+    req.user.role === 'admin',
+  ]);
+  if (!result.rows[0]) return res.status(404).json({ error: 'Request not found' });
+  res.json(result.rows[0]);
 });
 
 router.get('/calendar', requireAuth, async (req, res) => {
@@ -173,20 +173,14 @@ router.get('/calendar', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
-// Pending requests the caller may decide: everyone's for admins; for others, their direct reports and the
+// Requests, and requests to cancel approved leave, that the caller may decide: everyone's for admins; for others, their direct reports and the
 // members of every team they approve for.
 router.get('/team', requireAuth, async (req, res) => {
   const params = req.user.role === 'admin' ? [] : [req.user.id];
-  const whereClause = `r.status = 'pending' AND ${approverCondition(req.user, 1)}`;
+  const whereClause = `(r.status = 'pending' OR (r.status = 'approved' AND r.cancel_requested_at IS NOT NULL)) AND ${approverCondition(req.user, 1)}`;
 
   const result = await pool.query(
-    `SELECT r.id, r.user_id AS "userId", u.name AS "userName", t.name AS "teamName", r.leave_type_id AS "leaveTypeId",
-            lt.name AS "leaveTypeName", r.start_date AS "startDate", r.end_date AS "endDate",
-            r.days_requested AS "daysRequested", r.status, r.reason, r.created_at AS "createdAt"
-     FROM leave_requests r
-     JOIN users u ON u.id = r.user_id
-     LEFT JOIN teams t ON t.id = u.team_id
-     JOIN leave_types lt ON lt.id = r.leave_type_id
+    `SELECT ${DETAILS}
      WHERE ${whereClause}
      ORDER BY r.created_at ASC`,
     params
@@ -194,11 +188,11 @@ router.get('/team', requireAuth, async (req, res) => {
   res.json(await withWarnings(result.rows, (r) => r.userId, (r) => r.userName));
 });
 
-router.put('/:id/decide', requireAuth, async (req, res) => {
+router.put('/:id(\\d+)/decide', requireAuth, async (req, res) => {
   const result = await decideRequest(req.params.id, req.user, req.body.status);
   if (!result.ok) return res.status(result.code).json({ error: result.error });
   res.json(result.row);
-  notifyRequestDecided(result.row.id);
+  notifyRequestDecided(result.row.id, result.changeRefused && req.user.id);
 });
 
 export default router;

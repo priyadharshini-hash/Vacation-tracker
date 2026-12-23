@@ -3,11 +3,30 @@
 // and the decision follows the same rules as the web app.
 import crypto from 'node:crypto';
 import express, { Router } from 'express';
+import { decideCancellation } from '../lib/changeRequest.js';
 import { decideRequest } from '../lib/decide.js';
 import { CONFIRM_ID, FORM_ID, accountForSlackUser, openLeaveForm, submitLeaveForm, submitOverBalance } from '../lib/slackForm.js';
-import { notifyRequestDecided, replyPrivately } from '../lib/slackNotify.js';
+import { notifyCancel, notifyRequestDecided, replyPrivately } from '../lib/slackNotify.js';
 
 const router = Router();
+
+// What each button in an approver's message does. Each one decides, then tells everyone.
+const decideLeave = (status) => async (id, decider) => {
+  const result = await decideRequest(id, decider, status);
+  if (result.ok) notifyRequestDecided(id, result.changeRefused && decider.id);
+  return result;
+};
+const decideCancel = (accept) => async (id, decider) => {
+  const result = await decideCancellation(id, decider, accept);
+  if (result.ok) notifyCancel(id, accept ? 'cancelled' : 'refused', decider.id);
+  return result;
+};
+const DECISIONS = {
+  leave_approve: decideLeave('approved'),
+  leave_reject: decideLeave('rejected'),
+  leave_cancel_accept: decideCancel(true),
+  leave_cancel_refuse: decideCancel(false),
+};
 
 export function validSlackSignature(secret, timestamp, rawBody, signature) {
   if (!secret || !timestamp || !signature) return false;
@@ -72,17 +91,16 @@ router.post('/actions', fromSlack, async (req, res) => {
   }
 
   const action = payload.type === 'block_actions' ? payload.actions?.[0] : null;
-  if (!action || !['leave_approve', 'leave_reject'].includes(action.action_id)) return;
-  const status = action.action_id === 'leave_approve' ? 'approved' : 'rejected';
+  const decide = DECISIONS[action?.action_id];
+  if (!decide) return;
   const say = (text) => replyPrivately(payload.response_url, text).catch(() => {});
 
   try {
     const decider = await accountForSlackUser(payload.user?.id);
     if (!decider) return say(':warning: Your Slack account isn’t linked to a Numrah Leaves account.');
 
-    const result = await decideRequest(Number(action.value), decider, status);
+    const result = await decide(Number(action.value), decider);
     if (!result.ok) return say(`:warning: ${result.error}.`);
-    notifyRequestDecided(result.row.id);
   } catch (err) {
     console.error('Slack action failed:', err);
     say(':warning: Something went wrong. Please decide it in Numrah Leaves instead.');

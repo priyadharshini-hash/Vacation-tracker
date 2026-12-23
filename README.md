@@ -123,9 +123,16 @@ the app sends direct messages from "Numrah Leaves":
 
 People are matched to Slack by email. A Slack problem never blocks a request; it is only logged.
 
-**Changing a request.** People can change their own requests (from **Profile** or the dashboard's upcoming
-leaves), whatever their status. A changed request goes back to *pending* and its approvers are asked again in
-Slack; if it had been approved, its days return to the balance until it is approved again.
+**Changing or cancelling leave.** People change or cancel their own leave from **Profile**, the dashboard or the link in
+their Slack messages:
+
+- a change goes to the approvers. If the leave was already approved, its days return to the balance meanwhile, and if the
+  change is rejected or withdrawn the approved leave stands as it was;
+- leave that isn't approved yet is cancelled at once. For approved leave they *ask* to cancel: approvers get
+  **Cancel the leave** / **Keep the leave** in Slack and on Team Requests, and the leave stands until one of them agrees.
+
+Admins change or cancel anyone's leave under **All Leaves**, even after approval. It applies at once and the employee is
+told in Slack. Cancelled leave gives its days back.
 
 **Request leave in Slack.** `/timeoff`, or the **Request leave** shortcut, opens a form with the person's days left. It
 uses the same bot token, signing secret and rules as the rest. In the Slack app (after the Approve / Reject setup below):

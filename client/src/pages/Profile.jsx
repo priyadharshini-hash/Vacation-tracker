@@ -91,11 +91,15 @@ export function Profile() {
         <div className="panel">
           <RequestTable
             requests={requests}
-            actions={(r) => (
-              <Link to={`/request/${r.id}`} className="text-link">
-                Edit
-              </Link>
-            )}
+            actions={(r) =>
+              r.status === 'cancelled' ? (
+                '-'
+              ) : (
+                <Link to={`/request/${r.id}`} state={{ from: '/profile' }} className="text-link">
+                  {r.status === 'rejected' ? 'Edit' : 'Edit or cancel'}
+                </Link>
+              )
+            }
           />
         </div>
       )}

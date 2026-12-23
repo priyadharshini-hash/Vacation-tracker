@@ -103,3 +103,26 @@ export async function yearNotOpen(userId, leaveTypeId, startDate, db = pool) {
   const current = new Date().getFullYear();
   return rows.length ? null : `Leave can only be requested for ${current} or ${current + 1}`;
 }
+
+/** Count a request's days as used, in the year it starts. `request` is a leave_requests row. */
+export async function useDays(request, client) {
+  const year = Number(String(request.start_date).slice(0, 4));
+  await ensureBalances(request.user_id, year, client);
+  // Upsert so unlimited types still track days taken even without a pre-created balance row.
+  await client.query(
+    `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days)
+     VALUES ($2, $3, $4, 0, $1)
+     ON CONFLICT (user_id, leave_type_id, year)
+     DO UPDATE SET used_days = leave_balances.used_days + EXCLUDED.used_days`,
+    [request.days_requested, request.user_id, request.leave_type_id, year]
+  );
+}
+
+/** Give an approved request's days back to the balance. */
+export async function returnDays(request, client) {
+  await client.query(
+    `UPDATE leave_balances SET used_days = GREATEST(used_days - $1, 0)
+     WHERE user_id = $2 AND leave_type_id = $3 AND year = $4`,
+    [request.days_requested, request.user_id, request.leave_type_id, Number(String(request.start_date).slice(0, 4))]
+  );
+}

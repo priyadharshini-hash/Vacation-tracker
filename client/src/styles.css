@@ -942,6 +942,7 @@ button:disabled {
 
 .row-actions {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 
@@ -960,6 +961,47 @@ button:disabled {
 .status-approved {
   background: #d4edda;
   color: #2b6b3a;
+}
+
+.status-cancelled {
+  background: #e9ebf0;
+  color: #555b66;
+}
+
+.status-note {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.leaves-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.leaves-filters input {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.cancel-leave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.btn-link.btn-outline {
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--border);
 }
 
 .status-rejected {
