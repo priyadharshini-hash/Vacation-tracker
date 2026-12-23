@@ -48,3 +48,58 @@ export async function ensureBalances(userId, year, db = pool) {
     await carryOverdrawnDays(userId, y, db);
   }
 }
+
+/**
+ * Leave may go over the balance, but the requester and the approver are both warned. Returns null when the days fit
+ * (or the type is unlimited), otherwise how far over they go. Requests already waiting for approval count as used.
+ * Pass `requestId` for an existing request: its own days are not counted twice, and only older requests are ahead of it.
+ */
+export async function overBalance({ userId, leaveTypeId, startDate, days, requestId = null, countPending = true }) {
+  const year = Number(String(startDate).slice(0, 4));
+  await ensureBalances(userId, year);
+  const { rows } = await pool.query(
+    `SELECT lt.name AS "leaveType", b.overdraft_forgiven AS forgiven,
+            b.allotted_days + b.carried_over_days - b.used_days + COALESCE(r.own, 0) AS "left",
+            COALESCE(r.waiting, 0) AS waiting
+     FROM leave_balances b
+     JOIN leave_types lt ON lt.id = b.leave_type_id
+     CROSS JOIN LATERAL (
+       SELECT SUM(days_requested) FILTER (WHERE id = $4 AND status = 'approved') AS own,
+              SUM(days_requested) FILTER (WHERE status = 'pending' AND ($4::int IS NULL OR id < $4)) AS waiting
+       FROM leave_requests
+       WHERE user_id = b.user_id AND leave_type_id = b.leave_type_id AND EXTRACT(YEAR FROM start_date) = b.year
+     ) r
+     WHERE b.user_id = $1 AND b.leave_type_id = $2 AND b.year = $3 AND NOT lt.is_unlimited`,
+    [userId, leaveTypeId, year, requestId]
+  );
+  if (!rows[0]) return null;
+  const waiting = countPending ? Number(rows[0].waiting) : 0;
+  const left = Number(rows[0].left) - waiting;
+  const overBy = Number(days) - left;
+  if (overBy <= 0) return null;
+  return { overBy, left, year, waiting, leaveType: rows[0].leaveType, forgiven: rows[0].forgiven };
+}
+
+/** The warning in words: to the requester, or to an approver when the requester's `name` is given. */
+export function overBalanceText(over, name) {
+  if (!over) return null;
+  const d = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  const [who, whose] = name ? [name, 'their'] : ['you', 'your'];
+  const before = over.left < 0 ? `already ${d(-over.left)} over` : `${d(over.left)} left`;
+  const waiting = over.waiting ? ', counting other requests waiting for approval' : '';
+  const next = over.forgiven ? '' : ` If approved, the extra days come off ${whose} ${over.year + 1} balance.`;
+  return `This takes ${who} ${d(over.overBy)} over ${whose} ${over.leaveType} balance for ${over.year} (${before} before this request${waiting}).${next}`;
+}
+
+/** Limited leave can only be booked in a year that has a balance (this year and next, or one already recorded). */
+export async function yearNotOpen(userId, leaveTypeId, startDate, db = pool) {
+  const year = Number(String(startDate).slice(0, 4));
+  await ensureBalances(userId, year, db);
+  const { rows } = await db.query(
+    `SELECT 1 FROM leave_types lt WHERE lt.id = $2 AND (lt.is_unlimited OR EXISTS (
+       SELECT 1 FROM leave_balances b WHERE b.user_id = $1 AND b.leave_type_id = lt.id AND b.year = $3))`,
+    [userId, leaveTypeId, year]
+  );
+  const current = new Date().getFullYear();
+  return rows.length ? null : `Leave can only be requested for ${current} or ${current + 1}`;
+}

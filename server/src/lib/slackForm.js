@@ -1,17 +1,20 @@
 // The "Request leave" form inside Slack, opened by the /timeoff command or the "Request leave" shortcut.
 import { pool } from '../db.js';
-import { ensureBalances } from './balances.js';
+import { ensureBalances, overBalanceText } from './balances.js';
 import { createRequest } from './createRequest.js';
 import { appUrl } from './slack.js';
 import { emailForSlackUser, slackApi } from './slackNotify.js';
 
 export const FORM_ID = 'leave_request_form';
+export const CONFIRM_ID = 'leave_request_confirm'; // shown on top of the form when the days go over the balance
 
 const plain = (text) => ({ type: 'plain_text', text });
 
 function modal(blocks, extra = {}) {
   return { type: 'modal', callback_id: FORM_ID, title: plain('Request leave'), close: plain('Close'), blocks, ...extra };
 }
+
+const SENT = ':white_check_mark: Your request was sent for approval. You’ll get a message here when it’s decided.';
 
 const message = (text) => modal([{ type: 'section', text: { type: 'mrkdwn', text } }]);
 
@@ -84,15 +87,41 @@ export async function openLeaveForm(triggerId, slackUserId) {
 /** Handle "Send request". Returns the answer Slack expects: errors beside the fields, or a confirmation. */
 export async function submitLeaveForm(view) {
   const values = view.state?.values || {};
-  const result = await createRequest(Number(view.private_metadata), {
+  const request = {
     leaveTypeId: Number(values.type?.value?.selected_option?.value),
     startDate: values.start?.value?.selected_date,
     endDate: values.end?.value?.selected_date,
     reason: values.reason?.value?.value?.trim(),
-  });
-  if (!result.ok) return { response_action: 'errors', errors: { [result.field]: result.error } };
-  return {
-    response_action: 'update',
-    view: message(':white_check_mark: Your request was sent for approval. You’ll get a message here when it’s decided.'),
   };
+  const userId = Number(view.private_metadata);
+  const result = await createRequest(userId, request, { stopIfOver: true });
+  if (result.over) return { response_action: 'push', view: confirmView(userId, request, result.over) };
+  if (!result.ok) return { response_action: 'errors', errors: { [result.field]: result.error } };
+  return { response_action: 'update', view: message(SENT) };
+}
+
+function confirmView(userId, request, over) {
+  const text = `:warning: *You don’t have enough days left.*\n${overBalanceText(over)}\n\nYou can still send it. Your approver will see this warning too.`;
+  return {
+    ...modal([{ type: 'section', text: { type: 'mrkdwn', text } }], { submit: plain('Send anyway'), close: plain('Back') }),
+    callback_id: CONFIRM_ID,
+    private_metadata: JSON.stringify({ userId, ...request }),
+  };
+}
+
+/** Handle "Send anyway". There are no fields here to show errors beside, so any problem replaces the warning. */
+export async function submitOverBalance(view) {
+  let text = SENT;
+  let sent = false;
+  try {
+    const { userId, ...request } = JSON.parse(view.private_metadata);
+    const result = await createRequest(userId, request);
+    sent = result.ok;
+    if (!result.ok) text = `:warning: ${result.error}.`;
+  } catch (err) {
+    console.error('Slack leave form submission failed:', err);
+    text = ':warning: Something went wrong. Please try again.';
+  }
+  // Once sent, closing this also closes the form underneath, so it can't be sent twice by mistake.
+  return { response_action: 'update', view: { ...message(text), clear_on_close: sent } };
 }

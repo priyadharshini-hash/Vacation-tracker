@@ -220,8 +220,10 @@ their role is employee. A person's team can also be set from the pen on the User
 
 - Each employee has one balance row per (leave type, year), with an `allotted_days` and `used_days` count.
 - **Unlimited** leave types (Sick Leave by default) skip the balance check; days taken are still counted.
-- Submitting a request checks it against the employee's remaining balance, but `used_days` is only
-  incremented when a request is **approved** — pending requests don't lock in days.
+- A request may go **over the balance**. The employee is warned before sending it, and approvers see the warning in Slack
+  and on Team Requests (requests already waiting count as used). If approved, the balance goes below zero and the extra
+  days come off next year, unless an admin forgives them.
+- `used_days` is only incremented when a request is **approved**.
 - Rejected requests never affect the balance.
 - Day counts are calendar-day inclusive (start date through end date); weekends are not excluded.
 

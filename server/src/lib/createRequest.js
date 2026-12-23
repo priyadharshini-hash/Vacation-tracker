@@ -1,5 +1,5 @@
 import { pool } from '../db.js';
-import { ensureBalances } from './balances.js';
+import { overBalance, yearNotOpen } from './balances.js';
 import { notifyRequestCreated } from './slackNotify.js';
 
 export function daysBetweenInclusive(start, end) {
@@ -11,31 +11,24 @@ export function daysBetweenInclusive(start, end) {
  * Submit a leave request for `userId` and tell its approvers.
  * Used by the web app and by the Slack form, so both follow exactly the same rules.
  * Returns { ok: true, row } or { ok: false, code, error, field } (field: the input the error is about).
+ * With `stopIfOver`, a request that goes over the balance is not sent and { ok: false, over } is returned instead.
  */
-export async function createRequest(userId, { leaveTypeId, startDate, endDate, reason }) {
+export async function createRequest(userId, { leaveTypeId, startDate, endDate, reason }, { stopIfOver = false } = {}) {
   const fail = (error, field) => ({ ok: false, code: 400, error, field });
   if (!leaveTypeId || !startDate || !endDate) return fail('leaveTypeId, startDate, and endDate are required', 'type');
   if (new Date(endDate) < new Date(startDate)) return fail('The end date must be on or after the start date', 'end');
 
   const daysRequested = daysBetweenInclusive(startDate, endDate);
-  const year = new Date(startDate).getFullYear();
 
-  const typeResult = await pool.query('SELECT is_unlimited FROM leave_types WHERE id = $1', [leaveTypeId]);
+  const typeResult = await pool.query('SELECT 1 FROM leave_types WHERE id = $1', [leaveTypeId]);
   if (typeResult.rows.length === 0) return fail('Unknown leave type', 'type');
+  const notOpen = await yearNotOpen(userId, leaveTypeId, startDate);
+  if (notOpen) return fail(notOpen, 'start');
 
-  // Unlimited leave types (e.g. Sick Leave) have no balance to check.
-  if (!typeResult.rows[0].is_unlimited) {
-    await ensureBalances(userId, year);
-    const balanceResult = await pool.query(
-      `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
-       FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
-      [userId, leaveTypeId, year]
-    );
-    const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
-    const remaining = Number(balance.availableDays) - Number(balance.usedDays);
-    if (daysRequested > remaining) {
-      return fail(`Insufficient balance: requested ${daysRequested} day(s), ${remaining} day(s) remaining`, 'end');
-    }
+  // Going over the balance is allowed. The Slack form asks to be told first, so it can warn before sending.
+  if (stopIfOver) {
+    const over = await overBalance({ userId, leaveTypeId, startDate, days: daysRequested });
+    if (over) return { ok: false, over };
   }
 
   const result = await pool.query(

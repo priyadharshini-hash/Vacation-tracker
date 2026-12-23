@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import express, { Router } from 'express';
 import { decideRequest } from '../lib/decide.js';
-import { FORM_ID, accountForSlackUser, openLeaveForm, submitLeaveForm } from '../lib/slackForm.js';
+import { CONFIRM_ID, FORM_ID, accountForSlackUser, openLeaveForm, submitLeaveForm, submitOverBalance } from '../lib/slackForm.js';
 import { notifyRequestDecided, replyPrivately } from '../lib/slackNotify.js';
 
 const router = Router();
@@ -57,6 +57,10 @@ router.post('/actions', fromSlack, async (req, res) => {
       console.error('Slack leave form submission failed:', err);
       return res.json({ response_action: 'errors', errors: { end: 'Something went wrong. Please try again.' } });
     }
+  }
+
+  if (payload.type === 'view_submission' && payload.view?.callback_id === CONFIRM_ID) {
+    return res.json(await submitOverBalance(payload.view));
   }
 
   // Slack wants an answer within 3 seconds; the work happens after.

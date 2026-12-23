@@ -370,6 +370,7 @@ export function Dashboard() {
                       {formatDate(r.startDate)}
                       {r.endDate !== r.startDate && ` - ${formatDate(r.endDate)}`} &middot; {Number(r.daysRequested)}d
                     </div>
+                    {r.balanceWarning && <p className="form-warning">{r.balanceWarning}</p>}
                   </div>
                   <span className="upcoming-actions">
                     {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}

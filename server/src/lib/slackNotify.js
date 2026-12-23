@@ -1,6 +1,7 @@
 // Slack direct messages about leave requests, sent by the app's bot (SLACK_BOT_TOKEN, scopes chat:write and
 // users:read.email). Everything here is best effort: a Slack problem is logged and never fails the request itself.
 import { pool } from '../db.js';
+import { overBalance, overBalanceText } from './balances.js';
 import { appUrl } from './slack.js';
 
 const slackIds = new Map(); // email -> Slack user id (or null when not found)
@@ -115,6 +116,14 @@ async function approversFor(r) {
   return (await pool.query(`SELECT name, email FROM users WHERE role = 'admin' AND id <> $1`, [r.user_id])).rows;
 }
 
+/** A line warning that the request goes over the balance, or nothing. `name` is given when writing to an approver. */
+async function warningLine(r, name, options) {
+  const over = await overBalance({
+    userId: r.user_id, leaveTypeId: r.leave_type_id, startDate: r.start_date, days: r.days_requested, requestId: r.id, ...options,
+  });
+  return over ? `\n:warning: ${clean(overBalanceText(over, name))}` : '';
+}
+
 function run(label, fn) {
   if (!botToken()) return;
   fn().catch((err) => console.error(`Slack notification (${label}) failed:`, err.message));
@@ -125,9 +134,10 @@ async function sendForApproval(r, previousStatus) {
   const approvers = await approversFor(r);
   const reason = r.reason ? `\n>${clean(r.reason)}` : '';
   const was = previousStatus === 'approved' ? ' (it was approved before, so it needs approving again)' : '';
+  const warning = await warningLine(r, r.user_name);
   const text = previousStatus
-    ? `:pencil2: *${clean(r.user_name)}* changed their request${was}. It is now *${clean(r.leave_type)}*: ${dates(r)}${reason}`
-    : `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}`;
+    ? `:pencil2: *${clean(r.user_name)}* changed their request${was}. It is now *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`
+    : `:palm_tree: *${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}${reason}${warning}`;
   const blocks = [
     { type: 'section', text: { type: 'mrkdwn', text } },
     {
@@ -168,7 +178,7 @@ async function sendForApproval(r, previousStatus) {
   const who = approvers.length ? approvers.map((a) => a.name).join(', ') : 'an admin';
   await dm(
     r.user_email,
-    `:outbox_tray: Your ${previousStatus ? 'changed ' : ''}*${clean(r.leave_type)}* request for ${dates(r)} was sent to ${clean(who)} for approval.`
+    `:outbox_tray: Your ${previousStatus ? 'changed ' : ''}*${clean(r.leave_type)}* request for ${dates(r)} was sent to ${clean(who)} for approval.${await warningLine(r)}`
   );
 }
 
@@ -206,7 +216,15 @@ export function notifyRequestDecided(requestId) {
     const r = await loadRequest(requestId);
     if (!r) return;
     const by = r.decider_name ? ` by ${clean(r.decider_name)}` : '';
-    const outcome = r.status === 'approved' ? `:white_check_mark: *Approved*${by}` : `:x: *Rejected*${by}`;
+    // The balance may have changed since the approver was asked, so an approval says where it stands now.
+    const over =
+      r.status === 'approved' &&
+      (await overBalance({
+        userId: r.user_id, leaveTypeId: r.leave_type_id, startDate: r.start_date, days: r.days_requested, requestId: r.id, countPending: false,
+      }));
+    const standing = (whose) =>
+      over ? `\n:warning: ${whose} ${clean(over.leaveType)} balance for ${over.year} is now ${over.overBy} ${over.overBy === 1 ? 'day' : 'days'} over.` : '';
+    const outcome = r.status === 'approved' ? `:white_check_mark: *Approved*${by}${standing('Their')}` : `:x: *Rejected*${by}`;
     const summary = `*${clean(r.user_name)}* requested *${clean(r.leave_type)}*: ${dates(r)}`;
     const sent = await pool.query('SELECT channel, ts FROM slack_request_messages WHERE request_id = $1', [r.id]);
     for (const m of sent.rows) {
@@ -219,7 +237,7 @@ export function notifyRequestDecided(requestId) {
     }
     const text =
       r.status === 'approved'
-        ? `:white_check_mark: Your *${clean(r.leave_type)}* request for ${dates(r)} was *approved*${by}.`
+        ? `:white_check_mark: Your *${clean(r.leave_type)}* request for ${dates(r)} was *approved*${by}.${standing('Your')}`
         : `:x: Your *${clean(r.leave_type)}* request for ${dates(r)} was *rejected*${by}.`;
     await dm(r.user_email, `${text}\n<${appUrl()}/|Open Numrah Leaves>`);
   });

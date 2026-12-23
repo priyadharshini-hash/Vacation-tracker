@@ -17,10 +17,9 @@ export async function decideRequest(requestId, decider, status) {
     await client.query('BEGIN');
 
     const reqResult = await client.query(
-      `SELECT r.*, lt.is_unlimited AS "isUnlimited", (${approverCondition(decider, 2)}) AS "canDecide"
+      `SELECT r.*, (${approverCondition(decider, 2)}) AS "canDecide"
        FROM leave_requests r
        JOIN users u ON u.id = r.user_id
-       JOIN leave_types lt ON lt.id = r.leave_type_id
        WHERE r.id = $1
        FOR UPDATE OF r`,
       decider.role === 'admin' ? [requestId] : [requestId, decider.id]
@@ -39,18 +38,7 @@ export async function decideRequest(requestId, decider, status) {
     if (status === 'approved') {
       const year = new Date(request.start_date).getFullYear();
       await ensureBalances(request.user_id, year, client);
-      const balanceResult = await client.query(
-        `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
-         FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3
-         FOR UPDATE`,
-        [request.user_id, request.leave_type_id, year]
-      );
-      const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
-      const remaining = Number(balance.availableDays) - Number(balance.usedDays);
-      if (!request.isUnlimited && Number(request.days_requested) > remaining) {
-        return fail(400, `Cannot approve: only ${remaining} day(s) remaining for this employee`);
-      }
-
+      // Approving more days than are left is allowed: the approver has been warned, and the balance goes below zero.
       // Upsert so unlimited types still track days taken even without a pre-created balance row.
       await client.query(
         `INSERT INTO leave_balances (user_id, leave_type_id, year, allotted_days, used_days)

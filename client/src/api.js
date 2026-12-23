@@ -43,6 +43,7 @@ export const api = {
   deleteTeam: (token, id) => request(`/teams/${id}`, { method: 'DELETE', token }),
 
   getMyRequests: (token) => request('/requests/mine', { token }),
+  getBalanceWarning: (token, params) => request(`/requests/balance-warning?${new URLSearchParams(params)}`, { token }),
   createRequest: (token, body) => request('/requests', { method: 'POST', body, token }),
   updateRequest: (token, id, body) => request(`/requests/${id}`, { method: 'PUT', body, token }),
   getTeamRequests: (token) => request('/requests/team', { token }),

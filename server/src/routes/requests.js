@@ -5,9 +5,21 @@ import { approverCondition } from '../lib/approvals.js';
 import { notifyRequestDecided, notifyRequestEdited } from '../lib/slackNotify.js';
 import { createRequest, daysBetweenInclusive } from '../lib/createRequest.js';
 import { decideRequest } from '../lib/decide.js';
-import { ensureBalances } from '../lib/balances.js';
+import { overBalance, overBalanceText, yearNotOpen } from '../lib/balances.js';
 
 const router = Router();
+
+/** Add a warning to each pending request that goes over its owner's balance. */
+async function withWarnings(rows, ownerOf, nameOf) {
+  for (const r of rows) {
+    if (r.status !== 'pending') continue;
+    const over = await overBalance({
+      userId: ownerOf(r), leaveTypeId: r.leaveTypeId, startDate: r.startDate, days: r.daysRequested, requestId: r.id,
+    });
+    r.balanceWarning = overBalanceText(over, nameOf(r));
+  }
+  return rows;
+}
 
 router.get('/mine', requireAuth, async (req, res) => {
   const result = await pool.query(
@@ -20,7 +32,26 @@ router.get('/mine', requireAuth, async (req, res) => {
      ORDER BY r.created_at DESC`,
     [req.user.id]
   );
-  res.json(result.rows);
+  res.json(await withWarnings(result.rows, () => req.user.id, () => null));
+});
+
+// Would these dates go over the caller's balance? Lets the form warn before sending. `requestId`: the one being changed.
+router.get('/balance-warning', requireAuth, async (req, res) => {
+  const { leaveTypeId, startDate, endDate, requestId } = req.query;
+  const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+  const isId = (n) => /^\d{1,9}$/.test(n);
+  if (!isId(leaveTypeId) || !isDate(startDate) || !isDate(endDate) || (requestId && !isId(requestId))) {
+    return res.status(400).json({ error: 'leaveTypeId, startDate, and endDate are required' });
+  }
+  if (endDate < startDate) return res.json({ warning: null });
+  const over = await overBalance({
+    userId: req.user.id,
+    leaveTypeId: Number(leaveTypeId),
+    startDate,
+    days: daysBetweenInclusive(startDate, endDate),
+    requestId: requestId ? Number(requestId) : null,
+  });
+  res.json({ warning: overBalanceText(over) });
 });
 
 router.post('/', requireAuth, async (req, res) => {
@@ -41,7 +72,6 @@ router.put('/:id', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'endDate must be on or after startDate' });
   }
   const daysRequested = daysBetweenInclusive(startDate, endDate);
-  const year = new Date(startDate).getFullYear();
 
   const client = await pool.connect();
   let previousStatus;
@@ -59,7 +89,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
     previousStatus = old.status;
 
-    const typeResult = await client.query('SELECT is_unlimited FROM leave_types WHERE id = $1', [leaveTypeId]);
+    const typeResult = await client.query('SELECT 1 FROM leave_types WHERE id = $1', [leaveTypeId]);
     if (typeResult.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Unknown leave type' });
@@ -73,21 +103,10 @@ router.put('/:id', requireAuth, async (req, res) => {
       );
     }
 
-    if (!typeResult.rows[0].is_unlimited) {
-      await ensureBalances(req.user.id, year, client);
-      const balanceResult = await client.query(
-        `SELECT allotted_days + carried_over_days AS "availableDays", used_days AS "usedDays"
-         FROM leave_balances WHERE user_id = $1 AND leave_type_id = $2 AND year = $3`,
-        [req.user.id, leaveTypeId, year]
-      );
-      const balance = balanceResult.rows[0] || { availableDays: 0, usedDays: 0 };
-      const remaining = Number(balance.availableDays) - Number(balance.usedDays);
-      if (daysRequested > remaining) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          error: `Insufficient balance: requested ${daysRequested} day(s), ${remaining} day(s) remaining`,
-        });
-      }
+    const notOpen = await yearNotOpen(req.user.id, leaveTypeId, startDate, client);
+    if (notOpen) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: notOpen });
     }
 
     const updated = await client.query(
@@ -172,7 +191,7 @@ router.get('/team', requireAuth, async (req, res) => {
      ORDER BY r.created_at ASC`,
     params
   );
-  res.json(result.rows);
+  res.json(await withWarnings(result.rows, (r) => r.userId, (r) => r.userName));
 });
 
 router.put('/:id/decide', requireAuth, async (req, res) => {

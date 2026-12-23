@@ -13,6 +13,7 @@ export function RequestLeavePage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [reason, setReason] = useState('');
+  const [warning, setWarning] = useState(''); // the chosen dates go over the balance; the request can still be sent
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,6 +38,20 @@ export function RequestLeavePage() {
       })
       .catch((err) => setError(err.message));
   }, [token, editId]);
+
+  useEffect(() => {
+    setWarning('');
+    if (!leaveTypeId || !startDate || !endDate || (editId && !editing)) return undefined;
+    let current = true; // ignore an answer about dates that have since changed
+    const params = { leaveTypeId, startDate, endDate, ...(editing && { requestId: editing.id }) };
+    api
+      .getBalanceWarning(token, params)
+      .then((r) => current && setWarning(r.warning || ''))
+      .catch(() => {}); // only a hint: the approver is warned either way
+    return () => {
+      current = false;
+    };
+  }, [token, leaveTypeId, startDate, endDate, editId, editing]);
 
   function reset() {
     setStartDate(editing ? editing.startDate.slice(0, 10) : '');
@@ -100,6 +115,12 @@ export function RequestLeavePage() {
             Reason
             <textarea rows="3" value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
+          {warning && (
+            <p className="form-warning" role="status">
+              <strong>You don&rsquo;t have enough days left.</strong> {warning} You can still send it, and your approver
+              will see this warning too.
+            </p>
+          )}
           <div className="row-actions">
             <button type="button" className="secondary-outline" onClick={() => navigate('/')}>
               Cancel
@@ -108,7 +129,7 @@ export function RequestLeavePage() {
               Reset
             </button>
             <button type="submit" disabled={submitting || (editId && !editing)}>
-              {submitting ? 'Saving...' : editId ? 'Save changes' : 'Request Leave'}
+              {submitting ? 'Saving...' : editId ? (warning ? 'Save anyway' : 'Save changes') : warning ? 'Request anyway' : 'Request Leave'}
             </button>
           </div>
         </form>
