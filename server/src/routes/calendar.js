@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../lib/router.js';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 

@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../lib/router.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createDefaultBalances } from '../lib/balances.js';
+import { clearFailures, recordFailure, tooManyFailures } from '../lib/loginLimit.js';
 import { approverNamesFor } from '../lib/approvals.js';
 import { appUrl, buildAuthorizeUrl, fetchSlackIdentity, slackConfigured, slackTeamId } from '../lib/slack.js';
 
@@ -41,21 +42,28 @@ function loginRedirect(res, errorCode) {
 
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  if (tooManyFailures(email)) {
+    return res.status(429).json({ error: 'Too many wrong passwords. Please wait 15 minutes, or sign in with Slack' });
   }
 
   const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
   const user = result.rows[0];
   if (!user) {
+    recordFailure(email);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) {
+    recordFailure(email);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
+  clearFailures(email);
   res.json({
     token: issueToken(user),
     user: { id: user.id, name: user.name, email: user.email, role: user.role, managerId: user.manager_id },

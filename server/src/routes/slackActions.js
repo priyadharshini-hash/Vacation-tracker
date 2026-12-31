@@ -2,7 +2,8 @@
 // (SLACK_SIGNING_SECRET); unsigned or stale calls are refused. The clicker is matched to their account by email,
 // and the decision follows the same rules as the web app.
 import crypto from 'node:crypto';
-import express, { Router } from 'express';
+import express from 'express';
+import { Router } from '../lib/router.js';
 import { decideCancellation } from '../lib/changeRequest.js';
 import { decideRequest } from '../lib/decide.js';
 import { CONFIRM_ID, FORM_ID, accountForSlackUser, openLeaveForm, submitLeaveForm, submitOverBalance } from '../lib/slackForm.js';

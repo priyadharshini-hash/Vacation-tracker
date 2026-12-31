@@ -234,6 +234,13 @@ their role is employee. A person's team can also be set from the pen on the User
 - Rejected requests never affect the balance.
 - Day counts are calendar-day inclusive (start date through end date); weekends are not excluded.
 
+## Tests and monitoring
+
+- `npm test --prefix server` runs every test against a throwaway database and a stand-in for Slack; nothing real is
+  touched. GitHub runs the same tests, and the production build, on every push (**Actions** > **Checks**).
+- `/api/health` says whether the server is running; the host uses it to decide on restarts.
+- `/api/ready` says whether the whole site works, database included. Point an uptime monitor at this one.
+
 ## Project structure
 
 ```
