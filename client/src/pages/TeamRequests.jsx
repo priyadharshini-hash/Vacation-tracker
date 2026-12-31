@@ -25,10 +25,10 @@ export function TeamRequests() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function decide(id, status) {
+  async function run(send) {
     setError('');
     try {
-      await api.decideRequest(token, id, status);
+      await send();
       await load();
     } catch (err) {
       setError(err.message);
@@ -44,14 +44,25 @@ export function TeamRequests() {
       <RequestTable
         requests={requests}
         showEmployee
-        actions={(r) => (
-          <div className="row-actions">
-            <button onClick={() => decide(r.id, 'approved')}>Approve</button>
-            <button className="secondary" onClick={() => decide(r.id, 'rejected')}>
-              Reject
-            </button>
-          </div>
-        )}
+        actions={(r) =>
+          r.cancelRequested ? (
+            <div className="row-actions">
+              <button className="secondary" onClick={() => run(() => api.decideCancellation(token, r.id, true))}>
+                Cancel leave
+              </button>
+              <button className="secondary-outline" onClick={() => run(() => api.decideCancellation(token, r.id, false))}>
+                Keep leave
+              </button>
+            </div>
+          ) : (
+            <div className="row-actions">
+              <button onClick={() => run(() => api.decideRequest(token, r.id, 'approved'))}>Approve</button>
+              <button className="secondary" onClick={() => run(() => api.decideRequest(token, r.id, 'rejected'))}>
+                Reject
+              </button>
+            </div>
+          )
+        }
       />
     </div>
   );

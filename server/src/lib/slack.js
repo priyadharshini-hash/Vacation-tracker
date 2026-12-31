@@ -8,7 +8,8 @@ function config() {
     clientSecret: process.env.SLACK_CLIENT_SECRET || '',
     teamId: process.env.SLACK_TEAM_ID || '',
     base: (process.env.SLACK_BASE_URL || DEFAULT_BASE).replace(/\/$/, ''),
-    appUrl: (process.env.APP_URL || process.env.CLIENT_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
+    // RENDER_EXTERNAL_URL is set automatically by Render to the service's public address.
+    appUrl: (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || process.env.CLIENT_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
   };
 }
 

@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router } from '../lib/router.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createDefaultBalances } from '../lib/balances.js';
+import { clearFailures, recordFailure, tooManyFailures } from '../lib/loginLimit.js';
+import { approverNamesFor } from '../lib/approvals.js';
 import { appUrl, buildAuthorizeUrl, fetchSlackIdentity, slackConfigured, slackTeamId } from '../lib/slack.js';
 
 const router = Router();
@@ -40,21 +42,28 @@ function loginRedirect(res, errorCode) {
 
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+
+  if (tooManyFailures(email)) {
+    return res.status(429).json({ error: 'Too many wrong passwords. Please wait 15 minutes, or sign in with Slack' });
   }
 
   const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
   const user = result.rows[0];
   if (!user) {
+    recordFailure(email);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) {
+    recordFailure(email);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
+  clearFailures(email);
   res.json({
     token: issueToken(user),
     user: { id: user.id, name: user.name, email: user.email, role: user.role, managerId: user.manager_id },
@@ -127,13 +136,18 @@ router.get('/slack/callback', async (req, res) => {
 router.get('/me', requireAuth, async (req, res) => {
   const result = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.department, u.location, u.created_at AS "createdAt",
-            u.manager_id AS "managerId", m.name AS "managerName"
+            u.manager_id AS "managerId", m.name AS "managerName",
+            u.team_id AS "teamId", t.name AS "teamName",
+            EXISTS (SELECT 1 FROM team_approvers ta WHERE ta.user_id = u.id) AS "isApprover"
      FROM users u
      LEFT JOIN users m ON m.id = u.manager_id
+     LEFT JOIN teams t ON t.id = u.team_id
      WHERE u.id = $1`,
     [req.user.id]
   );
-  res.json({ user: result.rows[0] });
+  const user = result.rows[0];
+  if (user) user.approverNames = await approverNamesFor(user.id);
+  res.json({ user });
 });
 
 export default router;

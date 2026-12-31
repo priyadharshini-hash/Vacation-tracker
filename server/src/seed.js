@@ -6,6 +6,7 @@ dotenv.config();
 
 const DEFAULT_PASSWORD = 'Admin123!';
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@numrah.com';
+const ADMIN_NAME = process.env.SEED_ADMIN_NAME || 'Admin';
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || DEFAULT_PASSWORD;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
@@ -20,7 +21,7 @@ async function run() {
     const hash = await bcrypt.hash(ADMIN_PASSWORD, 10);
     await pool.query(
       `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'admin')`,
-      ['Admin', ADMIN_EMAIL, hash]
+      [ADMIN_NAME, ADMIN_EMAIL, hash]
     );
     // The password is only echoed for local development, never into production logs.
     console.log(IS_PRODUCTION ? `Seeded admin user: ${ADMIN_EMAIL}` : `Seeded admin user: ${ADMIN_EMAIL} / ${ADMIN_PASSWORD}`);

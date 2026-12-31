@@ -249,12 +249,17 @@ export function Dashboard() {
     const today = todayIso();
     const forType = requests.filter((r) => r.leaveTypeId === Number(selectedTypeId));
     const sum = (list) => list.reduce((total, r) => total + Number(r.daysRequested), 0);
+    // The balance also counts leave taken before this tracker was used, which has no request here.
+    const thisYear = today.slice(0, 4);
+    const notYetTaken = sum(
+      forType.filter((r) => r.status === 'approved' && r.endDate >= today && r.startDate.slice(0, 4) === thisYear)
+    );
     return {
-      taken: sum(forType.filter((r) => r.status === 'approved' && r.endDate < today)),
+      taken: Math.max(Number(selectedBalance?.usedDays || 0) - notYetTaken, 0),
       scheduled: sum(forType.filter((r) => r.status === 'approved' && r.startDate >= today)),
       requested: sum(forType.filter((r) => r.status === 'pending')),
     };
-  }, [requests, selectedTypeId]);
+  }, [requests, selectedTypeId, selectedBalance]);
 
   // Approved future leaves plus any pending requests that haven't ended yet.
   const upcomingLeaves = useMemo(() => {
@@ -278,7 +283,10 @@ export function Dashboard() {
   if (loading) return <p className="page-loading">Loading...</p>;
 
   const year = new Date().getFullYear();
-  const remaining = selectedBalance ? Number(selectedBalance.allottedDays) - Number(selectedBalance.usedDays) : 0;
+  const carriedOver = Number(selectedBalance?.carriedOverDays || 0); // negative when last year was overdrawn
+  const remaining = selectedBalance
+    ? Number(selectedBalance.allottedDays) + carriedOver - Number(selectedBalance.usedDays)
+    : 0;
 
   return (
     <div className="page">
@@ -310,6 +318,12 @@ export function Dashboard() {
           <div className="balance-bottom">
             <p className="balance-period">
               January 1, {year} - December 31, {year}
+              {carriedOver < 0 && !selectedType?.is_unlimited && (
+                <>
+                  <br />
+                  {-carriedOver}d over in {year - 1}, taken off this year
+                </>
+              )}
             </p>
             <div className="balance-stats-row">
               <div>
@@ -356,8 +370,15 @@ export function Dashboard() {
                       {formatDate(r.startDate)}
                       {r.endDate !== r.startDate && ` - ${formatDate(r.endDate)}`} &middot; {Number(r.daysRequested)}d
                     </div>
+                    {r.balanceWarning && <p className="form-warning">{r.balanceWarning}</p>}
                   </div>
-                  {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                  <span className="upcoming-actions">
+                    {r.status === 'pending' && <span className="status-badge status-pending">pending</span>}
+                    {r.cancelRequested && <span className="status-badge status-pending">asked to cancel</span>}
+                    <Link to={`/request/${r.id}`} className="text-link">
+                      Edit or cancel
+                    </Link>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -415,8 +436,8 @@ export function Dashboard() {
               <strong>{requestsThisYear} requests</strong>
             </div>
             <div className="stat-row">
-              <span>Your approver</span>
-              <strong>{profile?.managerName || 'Not set'}</strong>
+              <span>Your approvers</span>
+              <strong>{profile?.approverNames?.length ? profile.approverNames.join(', ') : 'Admins (no team or manager set)'}</strong>
             </div>
           </div>
         </div>

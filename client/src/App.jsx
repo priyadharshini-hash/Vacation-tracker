@@ -9,8 +9,10 @@ import { Holidays } from './pages/Holidays.jsx';
 import { Profile } from './pages/Profile.jsx';
 import { RequestLeavePage } from './pages/RequestLeavePage.jsx';
 import { TeamRequests } from './pages/TeamRequests.jsx';
+import { AdminLeaves } from './pages/AdminLeaves.jsx';
 import { AdminUsers } from './pages/AdminUsers.jsx';
 import { AdminLeaveTypes } from './pages/AdminLeaveTypes.jsx';
+import { AdminTeams } from './pages/AdminTeams.jsx';
 import { Integrations } from './pages/Integrations.jsx';
 
 export function App() {
@@ -73,10 +75,26 @@ export function App() {
             }
           />
           <Route
+            path="/request/:id"
+            element={
+              <ProtectedRoute>
+                <RequestLeavePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/team"
             element={
-              <ProtectedRoute roles={['manager', 'admin']}>
+              <ProtectedRoute roles={['manager', 'admin']} allow={(u) => u.isApprover}>
                 <TeamRequests />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/leaves"
+            element={
+              <ProtectedRoute roles={['admin']}>
+                <AdminLeaves />
               </ProtectedRoute>
             }
           />
@@ -85,6 +103,14 @@ export function App() {
             element={
               <ProtectedRoute roles={['admin']}>
                 <AdminUsers />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/teams"
+            element={
+              <ProtectedRoute roles={['admin']}>
+                <AdminTeams />
               </ProtectedRoute>
             }
           />
@@ -99,13 +125,7 @@ export function App() {
         </Routes>
         {!isLoginPage && (
           <footer className="app-footer">
-            <span>Copyright Numrah &copy; {new Date().getFullYear()} &middot; Manage your PTO from your mobile:</span>
-            <span className="store-btn" title="Mobile apps coming soon">
-              Download for iOS
-            </span>
-            <span className="store-btn" title="Mobile apps coming soon">
-              Download for Android
-            </span>
+            <span>Copyright Numrah &copy; {new Date().getFullYear()}</span>
           </footer>
         )}
       </div>

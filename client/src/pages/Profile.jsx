@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
 import { RequestTable } from '../components/RequestTable.jsx';
@@ -78,8 +79,8 @@ export function Profile() {
             <div>Active</div>
           </div>
           <div>
-            <div className="profile-field-label">Approver</div>
-            <div>{profile.managerName || 'Not set'}</div>
+            <div className="profile-field-label">Approvers</div>
+            <div>{profile.approverNames?.length ? profile.approverNames.join(', ') : 'Admins (no team or manager set)'}</div>
           </div>
           <div className="profile-grid-full">
             <div className="profile-field-label">Working days</div>
@@ -88,7 +89,18 @@ export function Profile() {
         </div>
       ) : (
         <div className="panel">
-          <RequestTable requests={requests} />
+          <RequestTable
+            requests={requests}
+            actions={(r) =>
+              r.status === 'cancelled' ? (
+                '-'
+              ) : (
+                <Link to={`/request/${r.id}`} state={{ from: '/profile' }} className="text-link">
+                  {r.status === 'rejected' ? 'Edit' : 'Edit or cancel'}
+                </Link>
+              )
+            }
+          />
         </div>
       )}
     </div>

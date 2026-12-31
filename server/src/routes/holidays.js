@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router } from '../lib/router.js';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 
@@ -27,6 +27,9 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
 
 router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const { name, date } = req.body;
+  if ((name !== undefined && !String(name).trim()) || (date !== undefined && !date)) {
+    return res.status(400).json({ error: 'name and date cannot be empty' });
+  }
   const result = await pool.query(
     'UPDATE holidays SET name = COALESCE($1, name), date = COALESCE($2, date) WHERE id = $3 RETURNING id, name, date',
     [name, date, req.params.id]
